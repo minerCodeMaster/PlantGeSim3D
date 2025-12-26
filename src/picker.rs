@@ -1,9 +1,9 @@
 use bevy::prelude::*;
 use crate::plant_component::{GRID_X, GRID_Y, GRID_Z, PlantGrid};
 
-pub struct DebugPickerPlugin;
+pub struct PickerPlugin;
 
-impl Plugin for DebugPickerPlugin {
+impl Plugin for PickerPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(Update, debug_picker).add_systems(Startup, setup_ui);
     }

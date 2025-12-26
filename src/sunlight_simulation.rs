@@ -1,11 +1,11 @@
 use bevy::prelude::*;
-use crate::plant_component::{GRID_X, GRID_Y, GRID_Z, PlantGrid};
+use crate::{plant_component::{GRID_X, GRID_Y, GRID_Z, PlantGrid}, states::pause_state::PausedState};
 
 pub struct SunlightSimulationPlugin;
 
 impl Plugin for SunlightSimulationPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Update, simulate_sunlight);
+        app.add_systems(Update, simulate_sunlight.run_if(in_state(PausedState::Running)));
     }
 }
 

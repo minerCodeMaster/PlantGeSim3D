@@ -9,11 +9,36 @@ pub enum PausedState {
     Paused,
 }
 
+#[derive(Component)]
+struct PauseIndicator;
+
 impl Plugin for PauseLogicPlugin {
     fn build(&self, app: &mut App) {
-        // * Camera controls are disabled when the game is paused
-        app.add_systems(Update, pause_game);
+        app.add_systems(Update, pause_game)
+        .add_systems(Startup, setup_pause_ui)
+        .add_systems(OnEnter(PausedState::Paused), show_indicator)
+        .add_systems(OnExit(PausedState::Paused), hide_indicator);
     }
+}
+
+fn setup_pause_ui(mut commands: Commands) {
+    // Spawn the "PAUSED" text, but start it as Hidden
+    commands.spawn((
+        Text::new("PAUSED"), // Bevy 0.15
+        TextFont {
+            font_size: 40.0,
+            ..default()
+        },
+        TextColor(Color::srgb(1.0, 0.0, 0.0)), // Red
+        Node {
+            position_type: PositionType::Absolute,
+            top: Val::Px(10.0),   // Top Right corner
+            right: Val::Px(10.0), 
+            ..default()
+        },
+        PauseIndicator, // Tag component
+        Visibility::Hidden, // Start hidden
+    ));
 }
 
 fn pause_game(
@@ -26,5 +51,17 @@ fn pause_game(
         PausedState::Paused => next_state.set(PausedState::Running),
         PausedState::Running => next_state.set(PausedState::Paused),
     }
+    }
+}
+
+fn show_indicator(mut query: Query<&mut Visibility, With<PauseIndicator>>) {
+    if let Ok(mut vis) = query.single_mut() {
+        *vis = Visibility::Visible;
+    }
+}
+
+fn hide_indicator(mut query: Query<&mut Visibility, With<PauseIndicator>>) {
+    if let Ok(mut vis) = query.single_mut() {
+        *vis = Visibility::Hidden;
     }
 }

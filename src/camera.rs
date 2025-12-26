@@ -2,14 +2,11 @@ use bevy::input::keyboard::{Key};
 use bevy::prelude::*;
 use bevy::input::mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll};
 
-use crate::states::pause_state::PausedState;
-
 pub struct CameraControlPlugin;
 
 impl Plugin for CameraControlPlugin {
     fn build(&self, app: &mut App) {
-        // * Camera controls are disabled when the game is paused
-        app.add_systems(Update, camera_controller.run_if(in_state(PausedState::Running)));
+        app.add_systems(Update, camera_controller);
     }
 }
 
