@@ -40,10 +40,17 @@ fn seed_plant(
             let center_z = GRID_Z / 2;
 
             let idx = PlantGrid::get_index(center_x, center_y, center_z);
+
+            let random_color = [
+                (rand::random_range(0.0..0.8)),
+                (rand::random_range(0.8..1.0)),
+                (rand::random_range(0.0..0.8)),
+                255.0,];
             
             if idx < grid.cells.len() {
                 grid.cells[idx].cell_type = 1; // 1 = Stem/Root
                 grid.cells[idx].water = 10.0;
+                grid.cells[idx].color = random_color;
                 grid.is_dirty = true;
             }
         }
@@ -108,11 +115,13 @@ fn grow_step_example(grid: &mut PlantGrid) {
     for y in (0..GRID_Y).rev() {
         let idx = PlantGrid::get_index(center_x, y, center_z);
         if idx < grid.cells.len() && grid.cells[idx].cell_type == 1 {
+            let parent_color = grid.cells[idx].color;
             // Found top, grow one above
             let next_idx = PlantGrid::get_index(center_x, y + 1, center_z);
             if next_idx < grid.cells.len() {
                 grid.cells[next_idx].cell_type = 1;
                 grid.cells[next_idx].water = 10.0;
+                grid.cells[next_idx].color = parent_color;
                 grid.is_dirty = true;
                 println!("Grew at Y: {}", y + 1);
                 return;

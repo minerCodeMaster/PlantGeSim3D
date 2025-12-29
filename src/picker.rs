@@ -72,8 +72,8 @@ fn debug_picker(
 
                 // 1. Update Text
                 text.0 = format!(
-                    "Loc: [{}, {}, {}]\nType: {}\nWater: {:.2}\nEnergy: {:.2}", 
-                    gx, gy, gz, cell.cell_type, cell.water, cell.energy
+                    "Loc: [{}, {}, {}]\nType: {}\nWater: {:.2}\nEnergy: {:.2}\nColor: [{:.2}, {:.2}, {:.2}]", 
+                    gx, gy, gz, cell.cell_type, cell.water, cell.energy, cell.color[0], cell.color[1], cell.color[2]
                 );
 
                 // 2. DRAW DEBUG GIZMO (The Red Box)

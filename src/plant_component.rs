@@ -34,10 +34,21 @@ impl Voxel for Cell {
 // 2. Define how to merge voxels (Greedy Meshing)
 // If two neighbor cells are identical, we merge them into one big quad.
 impl MergeVoxel for Cell {
-    type MergeValue = u8;
+    // We use a tuple (Type, ColorBytes) to ensure uniqueness.
+    // We cast floats to u8 to avoid floating point comparison issues (NaN).
+    type MergeValue = (u8, [u8; 4]);
 
     fn merge_value(&self) -> Self::MergeValue {
-        self.cell_type
+        let [r, g, b, a] = self.color;
+        (
+            self.cell_type,
+            [
+                (r * 255.0) as u8,
+                (g * 255.0) as u8,
+                (b * 255.0) as u8,
+                (a * 255.0) as u8,
+            ],
+        )
     }
 }
 
@@ -45,9 +56,10 @@ impl MergeVoxel for Cell {
 #[repr(C)] // Ensures standard memory layout
 
 pub struct Cell {
-    pub cell_type: u8, // * 0: Air, 1: Dirt, 2: Plant cell, 3: Plant root
+    pub cell_type: u8, // * 0: Air, 1: Plant, 2: Plant cell, 3: Plant root
     pub water: f32,
     pub energy: f32,
+    pub color: [f32; 4],
 }
 
 #[derive(Component)]

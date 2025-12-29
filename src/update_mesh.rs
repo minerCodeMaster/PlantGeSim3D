@@ -57,6 +57,7 @@ fn update_plant_mesh(
         let mut indices = Vec::with_capacity(num_indices);
         let mut positions = Vec::with_capacity(num_vertices);
         let mut normals = Vec::with_capacity(num_vertices);
+        let mut colors: Vec<[f32; 4]> = Vec::with_capacity(num_quads * 4);
 
         // Iterate over the groups (one group per face direction)
         for (group_id, face_quads) in buffer.quads.groups.into_iter().enumerate() {
@@ -66,9 +67,16 @@ fn update_plant_mesh(
 
             // 3. Iterate over the actual quads in this group
             for quad in face_quads {
+                let voxel_index = MeshShape::linearize(quad.minimum) as usize;
+                let voxel_color = padded_voxels[voxel_index].color;
+
                 indices.extend_from_slice(&face.quad_mesh_indices(positions.len() as u32));
                 positions.extend_from_slice(&face.quad_mesh_positions(&quad, 1.0));
                 normals.extend_from_slice(&face.quad_mesh_normals());
+
+                for _ in 0..4 {
+                    colors.push(voxel_color);
+                }
             }
         }
 
@@ -85,6 +93,7 @@ fn update_plant_mesh(
         let mut mesh = Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default());
         mesh.insert_attribute(Mesh::ATTRIBUTE_POSITION, positions);
         mesh.insert_attribute(Mesh::ATTRIBUTE_NORMAL, normals);
+        mesh.insert_attribute(Mesh::ATTRIBUTE_COLOR, colors);
         mesh.insert_indices(Indices::U32(indices));
 
         // If mesh handle exists, update it. If not, spawn new.

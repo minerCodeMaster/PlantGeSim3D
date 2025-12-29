@@ -50,7 +50,7 @@ fn setup_3d_field(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut 
         
         // FIX: Use MeshMaterial3d for the material
         MeshMaterial3d(materials.add(StandardMaterial {
-            base_color: Color::srgb(0.2, 0.8, 0.2),
+            base_color: Color::WHITE,
             ..default()
         })),
         // Note: We don't add Mesh3d here yet because the system generates it later.
