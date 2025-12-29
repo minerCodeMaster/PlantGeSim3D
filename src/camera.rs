@@ -78,7 +78,7 @@ fn camera_controller(
     let scroll_x = scroll_movement.delta.x;
     let center_point = Vec3::ZERO;
     let min_dist = 1.0;
-    let max_dist = 50.0;
+    let max_dist = 100.0;
     let zoom_speed = 1.0;
     let scroll_amount_y = if scroll_y > 0.0 { 1.0 } else { -1.0 };
     let rotate_speed = 0.05; 

@@ -1,12 +1,12 @@
-use bevy::{color::palettes::css::WHITE, prelude::*};
+use bevy::{prelude::*};
 
-use crate::plant_component::PlantGrid;
+use crate::{debug::log, plant_component::{GRID_X, GRID_Y, GRID_Z, PlantGrid}};
 
 pub struct SetupFieldPlugin;
 
 impl Plugin for SetupFieldPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Startup, setup_3d_field);
+        app.add_systems(Startup, (setup_3d_field, setup_ground).chain());
     }
 }
 
@@ -22,10 +22,38 @@ impl Default for CameraSensitivity {
     }
 }
 
-fn setup_3d_field(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut materials: ResMut<Assets<StandardMaterial>>) {
+fn setup_ground(
+    mut query: Query<&mut PlantGrid>,
+) {
+    for mut grid in query.iter_mut() {        
+        let center_y = GRID_Y / 2 - 1;
 
-    commands.spawn((Mesh3d(meshes.add(Cuboid::new(20.0, 0.1, 20.0))),
-    MeshMaterial3d(materials.add(Color::from(WHITE)))));
+        log("Setting up ground");
+
+        let color = [
+            0.28,
+            0.20,
+            0.14,
+            1.0
+        ];
+
+        for x in 0..GRID_X {
+            for z in 0..GRID_Z {
+                let idx = PlantGrid::get_index(x, center_y, z);
+                if idx < grid.cells.len() {
+                    grid.cells[idx].cell_type = 2; // 2 = Ground
+                    grid.cells[idx].water = 0.0;
+                    grid.cells[idx].color = color;
+                }
+            }
+        }
+
+        grid.is_dirty = true;
+        
+    }
+}
+
+fn setup_3d_field(mut commands: Commands, mut materials: ResMut<Assets<StandardMaterial>>) {
 
     commands.spawn((
         PointLight {

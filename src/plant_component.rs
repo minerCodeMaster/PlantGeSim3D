@@ -3,9 +3,9 @@ use block_mesh::{MergeVoxel, Voxel, VoxelVisibility};
 use ndshape::ConstShape3u32;
 
 // Constants for grid size
-pub const GRID_X: usize = 32;
+pub const GRID_X: usize = 64;
 pub const GRID_Y: usize = 64;
-pub const GRID_Z: usize = 32;
+pub const GRID_Z: usize = 64;
 const GRID_X_32: u32 = GRID_X as u32;
 const GRID_Y_32: u32 = GRID_Y as u32;
 const GRID_Z_32: u32 = GRID_Z as u32;

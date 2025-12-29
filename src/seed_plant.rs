@@ -2,6 +2,8 @@ use bevy::prelude::*;
 use std::time::Duration;
 use crate::plant_component::{GRID_X, GRID_Y, GRID_Z, PlantGrid};
 
+use crate::debug::log;
+
 // 1. Define a Resource to hold the tickrate configuration
 #[derive(Resource)]
 pub struct GrowthSettings {
@@ -32,8 +34,8 @@ fn seed_plant(
     keys: Res<ButtonInput<KeyCode>>,
 ) {
     if keys.just_pressed(KeyCode::Space) {
+        log("Seeding Plant Root");
         for mut grid in query.iter_mut() {
-            println!("Seeding Plant Root...");
             
             let center_x = GRID_X / 2;
             let center_y = GRID_Y / 2;
@@ -123,7 +125,8 @@ fn grow_step_example(grid: &mut PlantGrid) {
                 grid.cells[next_idx].water = 10.0;
                 grid.cells[next_idx].color = parent_color;
                 grid.is_dirty = true;
-                println!("Grew at Y: {}", y + 1);
+                let log_text = format!("Grew at Y: {}", (y + 1));
+                log(&log_text);
                 return;
             }
         }

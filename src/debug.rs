@@ -1,5 +1,10 @@
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use bevy::diagnostic::{DiagnosticsStore, FrameTimeDiagnosticsPlugin};
 use bevy::{prelude::*};
+use color_print::cprintln;
+
+use crate::LaunchArgs;
 
 pub struct DebugUIPlugin;
 
@@ -34,9 +39,23 @@ impl Plugin for DebugUIPlugin {
         .init_state::<DebugState>()
         .init_resource::<FpsExtremes>()
         .add_plugins(FrameTimeDiagnosticsPlugin::default())
-        .add_systems(Startup, spawn_fps_text)
+        .add_systems(Startup, (spawn_fps_text, apply_launch_args))
+        .add_systems(OnEnter(DebugState::Enabled), show_debug_ui)
+        .add_systems(OnExit(DebugState::Enabled), hide_debug_ui)
         .add_systems(Update, (update_fps_text, detect_fps_extremes).run_if(in_state(DebugState::Enabled)))
         .add_systems(Update, toggle_overlay_system);
+    }
+}
+
+pub static IS_DEBUG_MODE: AtomicBool = AtomicBool::new(false);
+
+fn apply_launch_args(
+    args: Res<LaunchArgs>,
+    mut next_state: ResMut<NextState<DebugState>>,
+) {
+    if args.debug_mode {
+        println!("Applying Debug Mode from Args...");
+        next_state.set(DebugState::Enabled);
     }
 }
 
@@ -112,8 +131,6 @@ fn toggle_overlay_system(
     input: Res<ButtonInput<KeyCode>>,
     state: Res<State<DebugState>>,
     mut next_state: ResMut<NextState<DebugState>>,
-    // Add query to change visibility
-    mut query: Query<&mut Visibility, With<FpsText>>,
 ) {
     if input.just_pressed(KeyCode::F3) {
         let new_state = match state.get() {
@@ -122,13 +139,25 @@ fn toggle_overlay_system(
         };
 
         next_state.set(new_state.clone());
+    }
+}
 
-        // Toggle visibility of the text entity
-        for mut visibility in &mut query {
-            *visibility = match new_state {
-                DebugState::Enabled => Visibility::Visible,
-                DebugState::Disabled => Visibility::Hidden,
-            };
-        }
+fn show_debug_ui(mut query: Query<&mut Visibility, With<FpsText>>) {
+    for mut vis in &mut query {
+        *vis = Visibility::Visible;
+    }
+    IS_DEBUG_MODE.store(true, Ordering::Relaxed);
+}
+
+fn hide_debug_ui(mut query: Query<&mut Visibility, With<FpsText>>) {
+    for mut vis in &mut query {
+        *vis = Visibility::Hidden;
+    }
+    IS_DEBUG_MODE.store(false, Ordering::Relaxed);
+}
+
+pub fn log(text: &str) {
+    if IS_DEBUG_MODE.load(Ordering::Relaxed) {
+        cprintln!("<red>[DEBUG]:</red> {}", text);
     }
 }
