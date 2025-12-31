@@ -1,5 +1,7 @@
+use bevy::input::mouse::MouseButtonInput;
 use bevy::prelude::*;
 use std::time::Duration;
+use crate::picker::PickerState;
 use crate::plant_component::{GRID_X, GRID_Y, GRID_Z, PlantGrid};
 
 use crate::debug::log;
@@ -31,29 +33,28 @@ impl Plugin for SeedPlantPlugin {
 // Spawns just the initial root
 fn seed_plant(
     mut query: Query<&mut PlantGrid>,
-    keys: Res<ButtonInput<KeyCode>>,
+    mouse: Res<ButtonInput<MouseButton>>,
+    picker_state: Res<PickerState>,
 ) {
-    if keys.just_pressed(KeyCode::Space) {
-        log("Seeding Plant Root");
-        for mut grid in query.iter_mut() {
-            
-            let center_x = GRID_X / 2;
-            let center_y = GRID_Y / 2;
-            let center_z = GRID_Z / 2;
+    if mouse.just_pressed(MouseButton::Left) {
+        if let Some(coords) = picker_state.hovered_coordinate {
+            log("Seeding Plant Root");
+            for mut grid in query.iter_mut() {
+                
+                let idx = PlantGrid::get_index(coords.x as usize, coords.y as usize + 1, coords.z as usize);
 
-            let idx = PlantGrid::get_index(center_x, center_y, center_z);
-
-            let random_color = [
-                (rand::random_range(0.0..0.8)),
-                (rand::random_range(0.8..1.0)),
-                (rand::random_range(0.0..0.8)),
-                255.0,];
-            
-            if idx < grid.cells.len() {
-                grid.cells[idx].cell_type = 1; // 1 = Stem/Root
-                grid.cells[idx].water = 10.0;
-                grid.cells[idx].color = random_color;
-                grid.is_dirty = true;
+                let random_color = [
+                    (rand::random_range(0.0..0.8)),
+                    (rand::random_range(0.8..1.0)),
+                    (rand::random_range(0.0..0.8)),
+                    255.0,];
+                
+                if idx < grid.cells.len() {
+                    grid.cells[idx].cell_type = 1; // 1 = Stem/Root
+                    grid.cells[idx].water = 10.0;
+                    grid.cells[idx].color = random_color;
+                    grid.is_dirty = true;
+                }
             }
         }
     }
@@ -79,6 +80,7 @@ fn grow_plants(
 }
 
 // 3. System to edit tickrate midrun
+// TODO: Make thgis more responsive
 fn adjust_tickrate(
     keys: Res<ButtonInput<KeyCode>>,
     mut settings: ResMut<GrowthSettings>,
@@ -110,25 +112,43 @@ fn adjust_tickrate(
 
 // Helper: Simple logic to extend the plant upward by 1 block
 fn grow_step_example(grid: &mut PlantGrid) {
-    let center_x = GRID_X / 2;
-    let center_z = GRID_Z / 2;
+    let mut grown = false;
     
-    // Find highest current block at center
-    for y in (0..GRID_Y).rev() {
-        let idx = PlantGrid::get_index(center_x, y, center_z);
-        if idx < grid.cells.len() && grid.cells[idx].cell_type == 1 {
-            let parent_color = grid.cells[idx].color;
-            // Found top, grow one above
-            let next_idx = PlantGrid::get_index(center_x, y + 1, center_z);
-            if next_idx < grid.cells.len() {
-                grid.cells[next_idx].cell_type = 1;
-                grid.cells[next_idx].water = 10.0;
-                grid.cells[next_idx].color = parent_color;
-                grid.is_dirty = true;
-                let log_text = format!("Grew at Y: {}", (y + 1));
-                log(&log_text);
-                return;
+    for x in 0..GRID_X {
+        for z in 0..GRID_Z {
+            // Use Option to track if we actually found a plant
+            let mut highest_y_found: Option<usize> = None;
+
+            // Find highest current block at this location
+            for y in (0..GRID_Y).rev() {
+                let idx = PlantGrid::get_index(x, y, z);
+                
+                // Check bounds and if it's a valid stem (cell_type == 1)
+                if idx < grid.cells.len() && grid.cells[idx].cell_type == 1 {
+                    highest_y_found = Some(y);
+                    break;
+                }
+            }
+
+            // Only grow if we explicitly found a plant in this column
+            if let Some(y) = highest_y_found {
+                let next_idx = PlantGrid::get_index(x, y + 1, z);
+                
+                // Bounds check for the new cell
+                if next_idx < grid.cells.len() {
+                    let prev_idx = PlantGrid::get_index(x, y, z);
+                    
+                    grid.cells[next_idx].cell_type = 1;
+                    grid.cells[next_idx].water = 10.0;
+                    grid.cells[next_idx].color = grid.cells[prev_idx].color; // Copy color from the specific plant found
+                    grid.is_dirty = true;
+                    grown = true;
+                }
             }
         }
+    }
+    
+    if grown {
+        println!("Grew all top cells");
     }
 }

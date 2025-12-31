@@ -56,7 +56,7 @@ impl MergeVoxel for Cell {
 #[repr(C)] // Ensures standard memory layout
 
 pub struct Cell {
-    pub cell_type: u8, // * 0: Air, 1: Plant, 2: Plant cell, 3: Plant root
+    pub cell_type: u8, // * 0: Air, 1: Plant, 2: Ground, 3: Plant root
     pub water: f32,
     pub energy: f32,
     pub color: [f32; 4],

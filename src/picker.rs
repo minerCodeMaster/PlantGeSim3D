@@ -5,8 +5,13 @@ pub struct PickerPlugin;
 
 impl Plugin for PickerPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Update, debug_picker).add_systems(Startup, setup_ui);
+        app.add_systems(Update, debug_picker).add_systems(Startup, setup_ui).init_resource::<PickerState>();
     }
+}
+
+#[derive(Resource, Default, Debug)]
+pub struct PickerState {
+    pub hovered_coordinate: Option<IVec3>,
 }
 
 #[derive(Component)]
@@ -28,9 +33,10 @@ fn setup_ui(mut commands: Commands) {
 fn debug_picker(
     camera_query: Query<(&Camera, &GlobalTransform)>,
     window_query: Query<&Window>,
-    grid_query: Query<(&PlantGrid, &Transform)>, // Get Transform to handle entity rotation/pos
+    grid_query: Query<(&PlantGrid, &Transform)>,
     mut text_query: Query<&mut Text, With<CellInfoText>>,
-    mut gizmos: Gizmos, // <--- NEW
+    mut gizmos: Gizmos,
+    mut picker_state: ResMut<PickerState>
 ) {
     let Ok((camera, camera_transform)) = camera_query.single() else { return; };
     let Ok(window) = window_query.single() else { return; };
@@ -49,6 +55,7 @@ fn debug_picker(
     let offset_y = GRID_Y as f32 / 2.0;
     let offset_z = GRID_Z as f32 / 2.0;
 
+    picker_state.hovered_coordinate = None; 
     let mut hit_found = false;
 
     // Ray March
@@ -69,7 +76,7 @@ fn debug_picker(
 
             if cell.cell_type != 0 {
                 // FOUND HIT!
-
+                picker_state.hovered_coordinate = Some(IVec3::new(gx, gy, gz));
                 // 1. Update Text
                 text.0 = format!(
                     "Loc: [{}, {}, {}]\nType: {}\nWater: {:.2}\nEnergy: {:.2}\nColor: [{:.2}, {:.2}, {:.2}]", 
