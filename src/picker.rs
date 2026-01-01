@@ -1,5 +1,5 @@
 use bevy::prelude::*;
-use crate::plant_component::{GRID_X, GRID_Y, GRID_Z, PlantGrid};
+use crate::plant_component::{GRID_X, GRID_Y, GRID_Z, PlantGrid, PlantManager};
 
 pub struct PickerPlugin;
 
@@ -36,7 +36,8 @@ fn debug_picker(
     grid_query: Query<(&PlantGrid, &Transform)>,
     mut text_query: Query<&mut Text, With<CellInfoText>>,
     mut gizmos: Gizmos,
-    mut picker_state: ResMut<PickerState>
+    mut picker_state: ResMut<PickerState>,
+    manager: Res<PlantManager>,
 ) {
     let Ok((camera, camera_transform)) = camera_query.single() else { return; };
     let Ok(window) = window_query.single() else { return; };
@@ -73,14 +74,14 @@ fn debug_picker(
         {
             let idx = PlantGrid::get_index(gx as usize, gy as usize, gz as usize);
             let cell = &grid.cells[idx];
-
-            if cell.cell_type != 0 {
+            if let Some(plant) = manager.get_plant(cell.plant_id) {
+                if cell.cell_type != 0 {
                 // FOUND HIT!
                 picker_state.hovered_coordinate = Some(IVec3::new(gx, gy, gz));
                 // 1. Update Text
                 text.0 = format!(
-                    "Loc: [{}, {}, {}]\nType: {}\nWater: {:.2}\nEnergy: {:.2}\nColor: [{:.2}, {:.2}, {:.2}]", 
-                    gx, gy, gz, cell.cell_type, cell.water, cell.energy, cell.color[0], cell.color[1], cell.color[2]
+                    "Loc: [{}, {}, {}]\nType: {}\nWater: {:.2}\nEnergy: {:.2}\nPlant info:\n    Color: {}, {}, {}\n    Age: {}\n    Total energy: {}", 
+                    gx, gy, gz, cell.cell_type, cell.water, cell.energy, (plant.genome.color_trait[0] * 255.0).round(), (plant.genome.color_trait[1] * 255.0).round(), (plant.genome.color_trait[2] * 255.0).round(), plant.age, plant.total_energy
                 );
 
                 // 2. DRAW DEBUG GIZMO (The Red Box)
@@ -99,6 +100,34 @@ fn debug_picker(
                 hit_found = true;
                 break;
             }
+            }else{
+                if cell.cell_type != 0 {
+                // FOUND HIT!
+                picker_state.hovered_coordinate = Some(IVec3::new(gx, gy, gz));
+                // 1. Update Text
+                text.0 = format!(
+                    "Loc: [{}, {}, {}]\nType: {}\nWater: {:.2}\nEnergy: {:.2}\n", 
+                    gx, gy, gz, cell.cell_type, cell.water, cell.energy,
+                );
+
+                // 2. DRAW DEBUG GIZMO (The Red Box)
+                // Convert Grid Index back to World Position for drawing
+                let world_pos = grid_transform.transform_point(Vec3::new(
+                    gx as f32 - offset_x + 0.5, // +0.5 to center the box in the voxel
+                    gy as f32 - offset_y + 0.5,
+                    gz as f32 - offset_z + 0.5,
+                ));
+                
+                gizmos.cuboid(
+                    Transform::from_translation(world_pos).with_scale(Vec3::ONE * 1.05), // slightly larger
+                    Color::srgb(1.0, 0.0, 0.0), // RED
+                );
+
+                hit_found = true;
+                break;
+            }
+            }
+
         }
     }
 

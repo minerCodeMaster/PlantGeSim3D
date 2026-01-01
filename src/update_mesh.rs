@@ -1,5 +1,5 @@
 use bevy::{asset::RenderAssetUsages, mesh::{Indices, PrimitiveTopology}, prelude::*};
-use crate::plant_component::{Cell, GRID_X, GRID_Y, GRID_Z, PlantGrid};
+use crate::plant_component::{Cell, GRID_X, GRID_Y, GRID_Z, PlantGrid, PlantManager};
 use block_mesh::{RIGHT_HANDED_Y_UP_CONFIG, greedy_quads};
 use ndshape::ConstShape;
 
@@ -17,6 +17,7 @@ fn update_plant_mesh(
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
     mut query: Query<(Entity, &mut PlantGrid, Option<&Mesh3d>)>,
+    manager: Res<PlantManager>,
 ) {
     for (entity, mut grid, mesh_handle) in query.iter_mut() {
         if !grid.is_dirty { continue; }
@@ -68,8 +69,21 @@ fn update_plant_mesh(
             // 3. Iterate over the actual quads in this group
             for quad in face_quads {
                 let voxel_index = MeshShape::linearize(quad.minimum) as usize;
-                let voxel_color = padded_voxels[voxel_index].color;
+                let cell = &padded_voxels[voxel_index];
 
+                let voxel_color = match cell.cell_type {
+                    2 => [0.28, 0.20, 0.14, 1.0], // Constant Ground Color
+                    1 | 3 => {
+                        // Look up the genome color!
+                        if let Some(plant) = manager.get_plant(cell.plant_id) {
+                            plant.genome.color_trait
+                        } else {
+                            [1.0, 0.0, 1.0, 1.0] // Error Magenta (Plant ID not found)
+                        }
+                    },
+                    _ => [1.0, 1.0, 1.0, 0.0], // Invisible/Air
+                };
+                
                 indices.extend_from_slice(&face.quad_mesh_indices(positions.len() as u32));
                 positions.extend_from_slice(&face.quad_mesh_positions(&quad, 1.0));
                 normals.extend_from_slice(&face.quad_mesh_normals());

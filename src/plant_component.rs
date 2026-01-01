@@ -31,24 +31,12 @@ impl Voxel for Cell {
     }
 }
 
-// 2. Define how to merge voxels (Greedy Meshing)
-// If two neighbor cells are identical, we merge them into one big quad.
 impl MergeVoxel for Cell {
-    // We use a tuple (Type, ColorBytes) to ensure uniqueness.
-    // We cast floats to u8 to avoid floating point comparison issues (NaN).
-    type MergeValue = (u8, [u8; 4]);
+    // Merge Strategy: (Cell Type, Plant ID)
+    type MergeValue = (u8, u32);
 
     fn merge_value(&self) -> Self::MergeValue {
-        let [r, g, b, a] = self.color;
-        (
-            self.cell_type,
-            [
-                (r * 255.0) as u8,
-                (g * 255.0) as u8,
-                (b * 255.0) as u8,
-                (a * 255.0) as u8,
-            ],
-        )
+        (self.cell_type, self.plant_id)
     }
 }
 
@@ -59,7 +47,25 @@ pub struct Cell {
     pub cell_type: u8, // * 0: Air, 1: Plant, 2: Ground, 3: Plant root
     pub water: f32,
     pub energy: f32,
-    pub color: [f32; 4],
+    pub plant_id: u32,
+}
+
+// The immutable rules/genes for the plant
+#[derive(Clone, Debug)]
+pub struct Genome {
+    pub growth_rate: f32,
+    pub max_height: u32,
+    pub color_trait: [f32; 4],
+}
+
+// The active state of a specific plant instance
+#[derive(Clone, Debug)]
+pub struct PlantData {
+    pub id: u32,
+    pub genome: Genome,
+    pub total_energy: f32,
+    pub age: f32,
+    pub root_pos: (usize, usize, usize), // Where the plant started
 }
 
 #[derive(Component)]
@@ -98,5 +104,59 @@ impl PlantGrid {
             return None;
         }
         Some(&self.cells[Self::get_index(x, y, z)])
+    }
+}
+
+#[derive(Resource, Default)]
+pub struct PlantManager {
+    // Option allows us to mark a slot as empty without shifting indices
+    pub plants: Vec<Option<PlantData>>, 
+    // A list of indices that were deleted and can be reused
+    pub free_ids: Vec<u32>, 
+}
+
+impl PlantManager {
+    pub fn register_plant(&mut self, genome: Genome, root: (usize, usize, usize)) -> u32 {
+        let new_plant = PlantData {
+            // ID will be assigned below
+            id: 0, 
+            genome,
+            total_energy: 10.0,
+            age: 0.0,
+            root_pos: root,
+        };
+
+        if let Some(recycled_id) = self.free_ids.pop() {
+            // Reuse an old slot
+            let id = recycled_id;
+            // Update the struct's internal ID to match the slot
+            self.plants[id as usize] = Some(PlantData { id, ..new_plant }); 
+            id
+        } else {
+            // Create a new slot
+            let id = self.plants.len() as u32;
+            self.plants.push(Some(PlantData { id, ..new_plant }));
+            id
+        }
+    }
+
+    pub fn kill_plant(&mut self, id: u32) {
+        if (id as usize) < self.plants.len() {
+            // Mark as empty
+            self.plants[id as usize] = None;
+            // Add to free list for recycling
+            self.free_ids.push(id);
+        }
+    }
+
+    // Direct O(1) Access
+    #[inline(always)]
+    pub fn get_plant(&self, id: u32) -> Option<&PlantData> {
+        self.plants.get(id as usize)?.as_ref()
+    }
+
+    #[inline(always)]
+    pub fn get_plant_mut(&mut self, id: u32) -> Option<&mut PlantData> {
+        self.plants.get_mut(id as usize)?.as_mut()
     }
 }

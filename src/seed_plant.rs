@@ -2,7 +2,7 @@ use bevy::input::mouse::MouseButtonInput;
 use bevy::prelude::*;
 use std::time::Duration;
 use crate::picker::PickerState;
-use crate::plant_component::{GRID_X, GRID_Y, GRID_Z, PlantGrid};
+use crate::plant_component::{GRID_X, GRID_Y, GRID_Z, Genome, PlantGrid, PlantManager};
 
 use crate::debug::log;
 
@@ -35,6 +35,7 @@ fn seed_plant(
     mut query: Query<&mut PlantGrid>,
     mouse: Res<ButtonInput<MouseButton>>,
     picker_state: Res<PickerState>,
+    mut manager: ResMut<PlantManager>,
 ) {
     if mouse.just_pressed(MouseButton::Left) {
         if let Some(coords) = picker_state.hovered_coordinate {
@@ -48,11 +49,18 @@ fn seed_plant(
                     (rand::random_range(0.8..1.0)),
                     (rand::random_range(0.0..0.8)),
                     255.0,];
+
+                let genome: Genome = Genome { growth_rate: (rand::random_range(0.2..1.0)), max_height: (rand::random_range(20..30)), color_trait: (random_color) };
                 
+                let new_plant_id = manager.register_plant(
+                    genome, 
+                    (coords.x as usize, coords.y as usize, coords.z as usize)
+                );
+
                 if idx < grid.cells.len() {
                     grid.cells[idx].cell_type = 1; // 1 = Stem/Root
                     grid.cells[idx].water = 10.0;
-                    grid.cells[idx].color = random_color;
+                    grid.cells[idx].plant_id = new_plant_id;
                     grid.is_dirty = true;
                 }
             }
@@ -131,16 +139,18 @@ fn grow_step_example(grid: &mut PlantGrid) {
             }
 
             // Only grow if we explicitly found a plant in this column
+            // ... inside the loop ...
             if let Some(y) = highest_y_found {
                 let next_idx = PlantGrid::get_index(x, y + 1, z);
                 
-                // Bounds check for the new cell
                 if next_idx < grid.cells.len() {
                     let prev_idx = PlantGrid::get_index(x, y, z);
+                    let parent_id = grid.cells[prev_idx].plant_id; // Get ID from below
                     
                     grid.cells[next_idx].cell_type = 1;
+                    grid.cells[next_idx].plant_id = parent_id; // Just copy the ID
                     grid.cells[next_idx].water = 10.0;
-                    grid.cells[next_idx].color = grid.cells[prev_idx].color; // Copy color from the specific plant found
+                    
                     grid.is_dirty = true;
                     grown = true;
                 }

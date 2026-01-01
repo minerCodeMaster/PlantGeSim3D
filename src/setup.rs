@@ -1,12 +1,12 @@
 use bevy::{prelude::*};
 
-use crate::{debug::log, plant_component::{GRID_X, GRID_Y, GRID_Z, PlantGrid}};
+use crate::plant_component::{GRID_X, GRID_Y, GRID_Z, PlantGrid, PlantManager};
 
 pub struct SetupFieldPlugin;
 
 impl Plugin for SetupFieldPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Startup, (setup_3d_field, setup_ground).chain());
+        app.add_systems(Startup, (setup_3d_field, setup_ground).chain()).init_resource::<PlantManager>();
     }
 }
 
@@ -22,34 +22,20 @@ impl Default for CameraSensitivity {
     }
 }
 
-fn setup_ground(
-    mut query: Query<&mut PlantGrid>,
-) {
+fn setup_ground(mut query: Query<&mut PlantGrid>) {
     for mut grid in query.iter_mut() {        
         let center_y = GRID_Y / 2 - 1;
-
-        log("Setting up ground");
-
-        let color = [
-            0.28,
-            0.20,
-            0.14,
-            1.0
-        ];
-
+        
         for x in 0..GRID_X {
             for z in 0..GRID_Z {
                 let idx = PlantGrid::get_index(x, center_y, z);
                 if idx < grid.cells.len() {
-                    grid.cells[idx].cell_type = 2; // 2 = Ground
-                    grid.cells[idx].water = 0.0;
-                    grid.cells[idx].color = color;
+                    grid.cells[idx].cell_type = 2; // Ground
+                    grid.cells[idx].plant_id = 0;  // Irrelevant for ground
                 }
             }
         }
-
         grid.is_dirty = true;
-        
     }
 }
 
