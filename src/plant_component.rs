@@ -1,3 +1,5 @@
+use std::ops::Index;
+
 use bevy::prelude::*;
 use block_mesh::{MergeVoxel, Voxel, VoxelVisibility};
 use ndshape::ConstShape3u32;
@@ -44,22 +46,43 @@ impl MergeVoxel for Cell {
 #[repr(C)] // Ensures standard memory layout
 
 pub struct Cell {
-    pub cell_type: u8, // * 0: Air, 1: Plant, 2: Ground, 3: Plant root
+    pub cell_type: u8, // * 0: Air, 1: Plant, 2: Ground, 3: Offspring
     pub water: f32,
     pub energy: f32,
     pub plant_id: u32,
+    pub cell_id: u32,
 }
 
 // The immutable rules/genes for the plant
-#[derive(Clone, Debug)]
+#[derive(Resource)]
 pub struct Genome {
     pub growth_rate: f32,
     pub max_height: u32,
     pub color_trait: [f32; 4],
+    pub instructions: InstructionsVec,
+}
+
+#[derive(Resource)]
+pub struct Instructions {
+    pub left: u32,
+    pub right: u32,
+    pub forward: u32,
+    pub back: u32,
+    pub up: u32,
+}
+
+pub struct InstructionsVec(pub Vec<Instructions>);
+
+impl Index<u32> for InstructionsVec {
+    type Output = Instructions;
+
+    fn index(&self, index: u32) -> &Instructions {
+        &self.0[index as usize]
+    }
 }
 
 // The active state of a specific plant instance
-#[derive(Clone, Debug)]
+#[derive(Resource)]
 pub struct PlantData {
     pub id: u32,
     pub genome: Genome,
@@ -107,19 +130,27 @@ impl PlantGrid {
     }
 }
 
-#[derive(Resource, Default)]
+#[derive(Resource)]
 pub struct PlantManager {
-    // Option allows us to mark a slot as empty without shifting indices
     pub plants: Vec<Option<PlantData>>, 
-    // A list of indices that were deleted and can be reused
     pub free_ids: Vec<u32>, 
+}
+
+impl Default for PlantManager {
+    fn default() -> Self {
+        Self {
+            // BURN INDEX 0: We push one 'None' so that index 0 is occupied but empty.
+            // This means the first real plant will naturally get index 1.
+            plants: vec![None], 
+            free_ids: Vec::new(),
+        }
+    }
 }
 
 impl PlantManager {
     pub fn register_plant(&mut self, genome: Genome, root: (usize, usize, usize)) -> u32 {
-        let new_plant = PlantData {
-            // ID will be assigned below
-            id: 0, 
+        let new_plant_data = |id| PlantData {
+            id,
             genome,
             total_energy: 10.0,
             age: 0.0,
@@ -127,31 +158,32 @@ impl PlantManager {
         };
 
         if let Some(recycled_id) = self.free_ids.pop() {
-            // Reuse an old slot
+            // REUSE: No math needed. ID matches index.
             let id = recycled_id;
-            // Update the struct's internal ID to match the slot
-            self.plants[id as usize] = Some(PlantData { id, ..new_plant }); 
+            self.plants[id as usize] = Some(new_plant_data(id));
             id
         } else {
-            // Create a new slot
+            // NEW: No math needed. The next index is just .len()
             let id = self.plants.len() as u32;
-            self.plants.push(Some(PlantData { id, ..new_plant }));
+            self.plants.push(Some(new_plant_data(id)));
             id
         }
     }
 
     pub fn kill_plant(&mut self, id: u32) {
-        if (id as usize) < self.plants.len() {
-            // Mark as empty
+        // Bounds check (Safe against 0 or huge numbers)
+        if (id as usize) < self.plants.len() && id != 0 {
+            // Set to None to mark as dead
             self.plants[id as usize] = None;
-            // Add to free list for recycling
+            // Recycle the ID
             self.free_ids.push(id);
         }
     }
 
-    // Direct O(1) Access
+    // Direct Access (No -1 Math!)
     #[inline(always)]
     pub fn get_plant(&self, id: u32) -> Option<&PlantData> {
+        // If id is 0, this gets index 0 (which is None). SAFE.
         self.plants.get(id as usize)?.as_ref()
     }
 

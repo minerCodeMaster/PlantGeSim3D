@@ -9,6 +9,7 @@ dependencies = [
  "bevy",
  "block-mesh",
  "color-print",
+ "futures-lite",
  "log",
  "ndshape",
  "rand",

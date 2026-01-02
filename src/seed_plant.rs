@@ -1,10 +1,10 @@
-use bevy::input::mouse::MouseButtonInput;
 use bevy::prelude::*;
 use std::time::Duration;
 use crate::picker::PickerState;
-use crate::plant_component::{GRID_X, GRID_Y, GRID_Z, Genome, PlantGrid, PlantManager};
+use crate::plant_component::{self, Cell, GRID_X, GRID_Y, GRID_Z, Genome, Instructions, InstructionsVec, PlantGrid, PlantManager};
 
 use crate::debug::log;
+use crate::states::pause_state::PausedState;
 
 // 1. Define a Resource to hold the tickrate configuration
 #[derive(Resource)]
@@ -26,8 +26,23 @@ pub struct SeedPlantPlugin;
 impl Plugin for SeedPlantPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<GrowthSettings>() // Initialize the resource
-        .add_systems(Update, (seed_plant, grow_plants, adjust_tickrate));
+        .add_systems(Update, (seed_plant, adjust_tickrate))
+        .add_systems(Update, grow_plants.run_if(in_state(PausedState::Running)));
     }
+}
+
+pub fn create_genome(max_height: u32) -> InstructionsVec {
+    let mut genome = Vec::new();
+    for _ in 1..max_height {
+        genome.push(Instructions {
+            up: if rand::random_range(1..10) > 5 { rand::random_range(1..max_height) } else { 0 },
+            right: if rand::random_range(1..10) > 7 { rand::random_range(1..max_height) } else { 0 },
+            left: if rand::random_range(1..10) > 7 { rand::random_range(1..max_height) } else { 0 },
+            forward: if rand::random_range(1..10) > 7 { rand::random_range(1..max_height) } else { 0 },
+            back: if rand::random_range(1..10) > 7 { rand::random_range(1..max_height) } else { 0 },
+        });
+    }
+    return InstructionsVec(genome);
 }
 
 // Spawns just the initial root
@@ -39,9 +54,15 @@ fn seed_plant(
 ) {
     if mouse.just_pressed(MouseButton::Left) {
         if let Some(coords) = picker_state.hovered_coordinate {
-            log("Seeding Plant Root");
             for mut grid in query.iter_mut() {
+
+                let cid = grid.cells[PlantGrid::get_index(coords.x as usize, coords.y as usize, coords.z as usize)].cell_type;
+                if cid != 2 {
+                    return;
+                }
                 
+                log("Seeding Plant Root");
+
                 let idx = PlantGrid::get_index(coords.x as usize, coords.y as usize + 1, coords.z as usize);
 
                 let random_color = [
@@ -50,7 +71,9 @@ fn seed_plant(
                     (rand::random_range(0.0..0.8)),
                     255.0,];
 
-                let genome: Genome = Genome { growth_rate: (rand::random_range(0.2..1.0)), max_height: (rand::random_range(20..30)), color_trait: (random_color) };
+                let max_height = rand::random_range(20..30);
+
+                let genome: Genome = Genome { growth_rate: (rand::random_range(0.2..1.0)), max_height: (max_height), color_trait: (random_color), instructions: create_genome(max_height) };
                 
                 let new_plant_id = manager.register_plant(
                     genome, 
@@ -58,7 +81,7 @@ fn seed_plant(
                 );
 
                 if idx < grid.cells.len() {
-                    grid.cells[idx].cell_type = 1; // 1 = Stem/Root
+                    grid.cells[idx].cell_type = 3; // 3 = Offspring
                     grid.cells[idx].water = 10.0;
                     grid.cells[idx].plant_id = new_plant_id;
                     grid.is_dirty = true;
@@ -72,18 +95,15 @@ fn seed_plant(
 fn grow_plants(
     time: Res<Time>,
     mut settings: ResMut<GrowthSettings>,
-    mut query: Query<&mut PlantGrid>,
+    mut query: Single<&mut PlantGrid>,
+    manager: ResMut<PlantManager>
 ) {
     // Tick the timer
     settings.timer.tick(time.delta());
 
     if settings.timer.just_finished() {
         // --- GROWTH LOGIC HAPPENS HERE ---
-        for mut grid in query.iter_mut() {
-            // Example Logic: Find the highest stem and add 1 block on top
-            // (Replace this with your actual L-System or neighbor logic)
-            grow_step_example(&mut grid); 
-        }
+        grow_plant(&mut query, manager);
     }
 }
 
@@ -118,47 +138,126 @@ fn adjust_tickrate(
     }
 }
 
-// Helper: Simple logic to extend the plant upward by 1 block
-fn grow_step_example(grid: &mut PlantGrid) {
+fn grow_plant(grid: &mut PlantGrid, mut manager: ResMut<PlantManager>) {
     let mut grown = false;
     
+    // Store pending updates here: (source_index, target_index, new_cell_id, plant_id)
+    let mut pending_growth: Vec<(usize, usize, u32, u32)> = Vec::new(); 
+
+    // --- PASS 1: SCAN (Read Only) ---
     for x in 0..GRID_X {
-        for z in 0..GRID_Z {
-            // Use Option to track if we actually found a plant
-            let mut highest_y_found: Option<usize> = None;
-
-            // Find highest current block at this location
-            for y in (0..GRID_Y).rev() {
+        for y in (30..GRID_Y).rev() {
+            for z in 0..GRID_Z {
                 let idx = PlantGrid::get_index(x, y, z);
-                
-                // Check bounds and if it's a valid stem (cell_type == 1)
-                if idx < grid.cells.len() && grid.cells[idx].cell_type == 1 {
-                    highest_y_found = Some(y);
-                    break;
-                }
-            }
 
-            // Only grow if we explicitly found a plant in this column
-            // ... inside the loop ...
-            if let Some(y) = highest_y_found {
-                let next_idx = PlantGrid::get_index(x, y + 1, z);
-                
-                if next_idx < grid.cells.len() {
-                    let prev_idx = PlantGrid::get_index(x, y, z);
-                    let parent_id = grid.cells[prev_idx].plant_id; // Get ID from below
-                    
-                    grid.cells[next_idx].cell_type = 1;
-                    grid.cells[next_idx].plant_id = parent_id; // Just copy the ID
-                    grid.cells[next_idx].water = 10.0;
-                    
-                    grid.is_dirty = true;
-                    grown = true;
+                // Check if it's a Bud (3)
+                if idx < grid.cells.len() && grid.cells[idx].cell_type == 3 {
+                    let parent_id = grid.cells[idx].plant_id;
+
+                    if let Some(plant) = manager.get_plant(parent_id) {
+                        
+                        // Handle Death immediately (this is safe because we just skip the rest)
+                        if plant.age >= plant.genome.max_height as f32 {
+                            wipe_plant(grid, &mut manager, parent_id);
+                            continue;
+                        }
+
+                        // Get Instruction
+                        // Using 'cell_id' as index for instructions (Genetic Reader)
+                        if let Some(instruction) = plant.genome.instructions.0.get(grid.cells[idx].cell_id as usize) {
+                            
+                            // Define a helper to check bounds and queue growth
+                            let mut try_queue_growth = |target_idx: usize, instruction_code: u32| {
+                                if target_idx < grid.cells.len() && grid.cells[target_idx].cell_type == 0 {
+                                    // Don't grow yet! Just remember we want to.
+                                    pending_growth.push((idx, target_idx, instruction_code, parent_id));
+                                }
+                            };
+
+                            if instruction.up > 0 {
+                                try_queue_growth(PlantGrid::get_index(x, y + 1, z), instruction.up);
+                            }
+                            if instruction.right > 0 {
+                                try_queue_growth(PlantGrid::get_index(x + 1, y, z), instruction.right);
+                            }
+                            if instruction.left > 0 && x > 0 {
+                                try_queue_growth(PlantGrid::get_index(x - 1, y, z), instruction.left);
+                            }
+                            if instruction.forward > 0 {
+                                try_queue_growth(PlantGrid::get_index(x, y, z + 1), instruction.forward);
+                            }
+                            if instruction.back > 0 && z > 0 {
+                                try_queue_growth(PlantGrid::get_index(x, y, z - 1), instruction.back);
+                            }
+                        }
+                    }
                 }
             }
         }
     }
+
+    // --- PASS 2: APPLY (Write Only) ---
+    // Now that the loops are done, we can safely update the grid
+    for (source_idx, target_idx, new_cell_id, parent_id) in pending_growth {
+        
+        // Double check target is still empty (in case two plants fought for same spot)
+        if grid.cells[target_idx].cell_type == 0 {
+            // Create new Bud
+            grid.cells[target_idx].cell_type = 3;
+            grid.cells[target_idx].plant_id = parent_id;
+            grid.cells[target_idx].water = 10.0;
+            grid.cells[target_idx].cell_id = new_cell_id;
+
+            // Turn old Bud into Stem
+            grid.cells[source_idx].cell_type = 1;
+
+            grown = true;
+        }
+    }
     
     if grown {
-        println!("Grew all top cells");
+        println!("Growth cycle complete");
+        age_plants(manager);
+        grid.is_dirty = true;
+    }
+}
+
+pub fn wipe_plant(
+    grid: &mut PlantGrid, 
+    manager: &mut PlantManager, 
+    target_id: u32
+) {
+    // 1. Remove the "Soul" (Recycle the ID)
+    manager.kill_plant(target_id);
+
+    // 2. Remove the "Body" (Erase Voxels)
+    // We iterate all cells. Since this is a flat array, it's very fast.
+    let mut cells_removed = 0;
+    
+    for i in 0..grid.cells.len() {
+        // Safety Check: Only target active PLANT cells (Type 1 or 3)
+        // This prevents us from accidentally clearing "Air" that happens to have ID 0
+        if (grid.cells[i].cell_type == 1 || grid.cells[i].cell_type == 3) 
+            && grid.cells[i].plant_id == target_id 
+        {
+            // Reset to clean state (Type 0, ID 0, etc.)
+            grid.cells[i] = Cell::default();
+            cells_removed += 1;
+        }
+    }
+
+    // Only force a mesh rebuild if we actually changed something
+    if cells_removed > 0 {
+        grid.is_dirty = true;
+        let text = format!("Killed plant ID {}: Removed {} cells.", target_id, cells_removed);
+        log(&text);
+    }
+}
+
+pub fn age_plants(mut manager: ResMut<PlantManager>) {
+    for plant in manager.plants.iter_mut() {
+        if let Some(plant) = plant {
+            plant.age += 1.0;
+        }
     }
 }
