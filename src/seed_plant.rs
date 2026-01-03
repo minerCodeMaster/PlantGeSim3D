@@ -1,7 +1,7 @@
 use bevy::prelude::*;
 use std::time::Duration;
 use crate::picker::PickerState;
-use crate::plant_component::{self, Cell, GRID_X, GRID_Y, GRID_Z, Genome, Instructions, InstructionsVec, PlantGrid, PlantManager};
+use crate::plant_component::{Cell, GRID_X, GRID_Y, GRID_Z, Genome, Instructions, InstructionsVec, PlantGrid, PlantManager};
 
 use crate::debug::log;
 use crate::states::pause_state::PausedState;
@@ -96,13 +96,14 @@ fn grow_plants(
     time: Res<Time>,
     mut settings: ResMut<GrowthSettings>,
     mut query: Single<&mut PlantGrid>,
-    manager: ResMut<PlantManager>
+    mut manager: ResMut<PlantManager>
 ) {
     // Tick the timer
     settings.timer.tick(time.delta());
 
     if settings.timer.just_finished() {
         // --- GROWTH LOGIC HAPPENS HERE ---
+        manage_seeds(&mut query, &mut manager);
         grow_plant(&mut query, manager);
     }
 }
@@ -154,11 +155,12 @@ fn grow_plant(grid: &mut PlantGrid, mut manager: ResMut<PlantManager>) {
                 if idx < grid.cells.len() && grid.cells[idx].cell_type == 3 {
                     let parent_id = grid.cells[idx].plant_id;
 
-                    if let Some(plant) = manager.get_plant(parent_id) {
+                    if let Some(plant) = manager.get_plant_mut(parent_id) {
                         
                         // Handle Death immediately (this is safe because we just skip the rest)
                         if plant.age >= plant.genome.max_height as f32 {
-                            wipe_plant(grid, &mut manager, parent_id);
+                            wipe_plant(grid, parent_id);
+                            plant.alive = false;
                             continue;
                         }
 
@@ -216,19 +218,18 @@ fn grow_plant(grid: &mut PlantGrid, mut manager: ResMut<PlantManager>) {
     }
     
     if grown {
-        println!("Growth cycle complete");
-        age_plants(manager);
+        age_plants(manager, grid);
+        age_cells(grid);
         grid.is_dirty = true;
     }
 }
 
 pub fn wipe_plant(
     grid: &mut PlantGrid, 
-    manager: &mut PlantManager, 
     target_id: u32
 ) {
     // 1. Remove the "Soul" (Recycle the ID)
-    manager.kill_plant(target_id);
+    // manager.kill_plant(target_id);
 
     // 2. Remove the "Body" (Erase Voxels)
     // We iterate all cells. Since this is a flat array, it's very fast.
@@ -237,12 +238,12 @@ pub fn wipe_plant(
     for i in 0..grid.cells.len() {
         // Safety Check: Only target active PLANT cells (Type 1 or 3)
         // This prevents us from accidentally clearing "Air" that happens to have ID 0
-        if (grid.cells[i].cell_type == 1 || grid.cells[i].cell_type == 3) 
-            && grid.cells[i].plant_id == target_id 
-        {
+        if grid.cells[i].cell_type == 1 && grid.cells[i].plant_id == target_id {
             // Reset to clean state (Type 0, ID 0, etc.)
             grid.cells[i] = Cell::default();
             cells_removed += 1;
+        } else if grid.cells[i].cell_type == 3 && grid.cells[i].plant_id == target_id {
+            grid.cells[i].cell_type = 4;
         }
     }
 
@@ -254,10 +255,117 @@ pub fn wipe_plant(
     }
 }
 
-pub fn age_plants(mut manager: ResMut<PlantManager>) {
+pub fn age_plants(mut manager: ResMut<PlantManager>, grid: &mut PlantGrid) {
+    let mut plants_to_kill = Vec::new();
     for plant in manager.plants.iter_mut() {
         if let Some(plant) = plant {
             plant.age += 1.0;
+
+            // * Handling enge case of when a plant has no offsprings and reaches its limit ==> manual kill
+            if plant.age > plant.genome.max_height as f32 + 1.0 && plant.alive == true {
+                wipe_plant(grid, plant.id);
+                plants_to_kill.push(plant.id);
+            }
         }
+    }
+
+    for id in plants_to_kill {
+        manager.kill_plant(id);
+    }
+}
+
+pub fn age_cells(grid: &mut PlantGrid) {
+    let mut ids_to_change = Vec::new();
+
+    for (i, cell) in grid.cells.iter_mut().enumerate() {
+        if matches!(cell.cell_type, 0 | 2 | 4) {
+            continue;
+        }
+        cell.age += 1;
+        if cell.age > 2 && cell.cell_type == 3 {
+            ids_to_change.push(i);
+        }
+    }
+
+    if !ids_to_change.is_empty() {
+        for i in ids_to_change {
+            grid.cells[i].cell_type = 1;
+        }
+        grid.is_dirty = true;
+    }
+}
+
+pub fn manage_seeds(
+    grid: &mut PlantGrid,
+    manager: &mut PlantManager
+) {
+    let mut seeds = Vec::new();
+    for (i, cell) in grid.cells.iter().enumerate() {
+        if cell.cell_type == 4 {
+            let xyz = PlantGrid::get_xyz(i);
+            let next_idx = PlantGrid::get_index(xyz.0, xyz.1 - 1, xyz.2);
+            let info = (cell.plant_id, cell.energy);
+            seeds.push((next_idx, info, i));
+        }
+    }
+
+    if !seeds.is_empty() {
+        let mut deleted = Vec::new();
+        for (idx, info, old_idx) in &seeds {
+            match grid.cells[*idx].cell_type {
+                0 => {
+                    grid.cells[*idx].cell_type = 4;
+                    grid.cells[*idx].plant_id = info.0;
+                    grid.cells[*idx].energy = info.1;
+
+                    grid.cells[*old_idx] = Cell::default();
+                }
+                1 => {
+                    grid.cells[*old_idx] = Cell::default();
+                    deleted.push(info.0);
+                }
+                2 => {
+                    if rand::random() {
+                        let coords = PlantGrid::get_xyz(*old_idx);
+
+                        let original_genome = &manager.get_plant(info.0).unwrap().genome;
+
+                        let mut genome = original_genome.clone();
+                        genome.mutate();
+
+                        let new_plant_id = manager.register_plant(
+                            genome.clone(), 
+                            (coords.0 as usize, coords.1 as usize, coords.2 as usize)
+                        );
+
+                        grid.cells[*old_idx].cell_type = 3;
+                        grid.cells[*old_idx].cell_id = 1;
+                        grid.cells[*old_idx].plant_id = new_plant_id;
+                        deleted.push(info.0);
+                    }else{
+                        grid.cells[*old_idx] = Cell::default();
+                        deleted.push(info.0);
+                    }
+                }
+                _ => {
+                    grid.cells[*old_idx] = Cell::default();
+                    deleted.push(info.0);
+                }
+            }
+        }
+
+        for id in deleted {
+            let mut count = 0;
+            for (_, (i, _), _) in &seeds {
+                if *i == id {
+                    count += 1;
+                }
+            }
+            if count == 1 {
+                manager.kill_plant(id);
+                log("Killed plant");
+            }
+        }
+        grid.is_dirty = true;
     }
 }

@@ -46,15 +46,16 @@ impl MergeVoxel for Cell {
 #[repr(C)] // Ensures standard memory layout
 
 pub struct Cell {
-    pub cell_type: u8, // * 0: Air, 1: Plant, 2: Ground, 3: Offspring
+    pub cell_type: u8, // * 0: Air, 1: Plant, 2: Ground, 3: Offspring, 4: Seed
     pub water: f32,
     pub energy: f32,
     pub plant_id: u32,
     pub cell_id: u32,
+    pub age: u32,
 }
 
 // The immutable rules/genes for the plant
-#[derive(Resource)]
+#[derive(Resource, Clone)]
 pub struct Genome {
     pub growth_rate: f32,
     pub max_height: u32,
@@ -62,7 +63,16 @@ pub struct Genome {
     pub instructions: InstructionsVec,
 }
 
-#[derive(Resource)]
+impl Genome {
+    pub fn mutate(&mut self) {
+        self.color_trait[0] = self.color_trait[0] + rand::random_range(-0.05..0.05);
+        self.color_trait[1] = self.color_trait[1] + rand::random_range(-0.05..0.05);
+        self.color_trait[2] = self.color_trait[2] + rand::random_range(-0.05..0.05);
+        if rand::random_range(1..10) < 2 { if self.max_height >= 15 { self.max_height = self.max_height + rand::random_range((-2i32) as u32..2 as u32); } else { self.max_height = self.max_height + rand::random_range(1..2 as u32); } }
+    }
+}
+
+#[derive(Resource, Clone)]
 pub struct Instructions {
     pub left: u32,
     pub right: u32,
@@ -71,6 +81,7 @@ pub struct Instructions {
     pub up: u32,
 }
 
+#[derive(Clone)]
 pub struct InstructionsVec(pub Vec<Instructions>);
 
 impl Index<u32> for InstructionsVec {
@@ -89,6 +100,7 @@ pub struct PlantData {
     pub total_energy: f32,
     pub age: f32,
     pub root_pos: (usize, usize, usize), // Where the plant started
+    pub alive: bool,
 }
 
 #[derive(Component)]
@@ -155,6 +167,7 @@ impl PlantManager {
             total_energy: 10.0,
             age: 0.0,
             root_pos: root,
+            alive: true,
         };
 
         if let Some(recycled_id) = self.free_ids.pop() {

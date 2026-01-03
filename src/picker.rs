@@ -80,8 +80,8 @@ fn debug_picker(
                 picker_state.hovered_coordinate = Some(IVec3::new(gx, gy, gz));
                 // 1. Update Text
                 text.0 = format!(
-                    "Loc: [{}, {}, {}]\nType: {}\nWater: {:.2}\nEnergy: {:.2}\nPlant info:\n    ID: {}\n    Color: {}, {}, {}\n    Age: {}/{}\n    Total energy: {}", 
-                    gx, gy, gz, cell.cell_type, cell.water, cell.energy, plant.id, (plant.genome.color_trait[0] * 255.0).round(), (plant.genome.color_trait[1] * 255.0).round(), (plant.genome.color_trait[2] * 255.0).round(), plant.age, plant.genome.max_height, plant.total_energy
+                    "Loc: [{}, {}, {}]\nType: {}\nWater: {:.2}\nEnergy: {:.2}\nAge: {}\nPlant info:\n    ID: {}\n    Color: {}, {}, {}\n    Age: {}/{}\n    Total energy: {}", 
+                    gx, gy, gz, cell.cell_type, cell.water, cell.energy, cell.age, plant.id, (plant.genome.color_trait[0] * 255.0).round(), (plant.genome.color_trait[1] * 255.0).round(), (plant.genome.color_trait[2] * 255.0).round(), plant.age, plant.genome.max_height, plant.total_energy
                 );
 
                 // 2. DRAW DEBUG GIZMO (The Red Box)
@@ -106,8 +106,8 @@ fn debug_picker(
                 picker_state.hovered_coordinate = Some(IVec3::new(gx, gy, gz));
                 // 1. Update Text
                 text.0 = format!(
-                    "Loc: [{}, {}, {}]\nType: {}\nWater: {:.2}\nEnergy: {:.2}\n", 
-                    gx, gy, gz, cell.cell_type, cell.water, cell.energy,
+                    "Loc: [{}, {}, {}]\nType: {}\nWater: {:.2}\nEnergy: {:.2}\nAge: {}", 
+                    gx, gy, gz, cell.cell_type, cell.water, cell.energy, cell.age
                 );
 
                 // 2. DRAW DEBUG GIZMO (The Red Box)
