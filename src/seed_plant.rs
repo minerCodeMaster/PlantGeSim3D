@@ -6,6 +6,8 @@ use crate::plant_component::{Cell, GRID_X, GRID_Y, GRID_Z, Genome, Instructions,
 use crate::debug::log;
 use crate::states::pause_state::PausedState;
 
+use std::collections::HashSet; // Nutné pro rychlé vyhledávání ID
+
 // 1. Define a Resource to hold the tickrate configuration
 #[derive(Resource)]
 pub struct GrowthSettings {
@@ -96,7 +98,7 @@ fn grow_plants(
     time: Res<Time>,
     mut settings: ResMut<GrowthSettings>,
     mut query: Single<&mut PlantGrid>,
-    mut manager: ResMut<PlantManager>
+    mut manager: ResMut<PlantManager>,
 ) {
     // Tick the timer
     settings.timer.tick(time.delta());
@@ -104,7 +106,8 @@ fn grow_plants(
     if settings.timer.just_finished() {
         // --- GROWTH LOGIC HAPPENS HERE ---
         manage_seeds(&mut query, &mut manager);
-        grow_plant(&mut query, manager);
+        grow_plant(&mut query, &mut manager);
+        scatter_seeds_on_death(&mut manager, &mut query);
     }
 }
 
@@ -139,64 +142,47 @@ fn adjust_tickrate(
     }
 }
 
-fn grow_plant(grid: &mut PlantGrid, mut manager: ResMut<PlantManager>) {
+fn grow_plant(grid: &mut PlantGrid, manager: &mut PlantManager) {
     let mut grown = false;
-    
     // Store pending updates here: (source_index, target_index, new_cell_id, plant_id)
     let mut pending_growth: Vec<(usize, usize, u32, u32)> = Vec::new(); 
 
-    // --- PASS 1: SCAN (Read Only) ---
-    for x in 0..GRID_X {
-        for y in (30..GRID_Y).rev() {
-            for z in 0..GRID_Z {
-                let idx = PlantGrid::get_index(x, y, z);
-
+    for (idx, cell) in grid.cells.iter().enumerate() {
                 // Check if it's a Bud (3)
                 if idx < grid.cells.len() && grid.cells[idx].cell_type == 3 {
                     let parent_id = grid.cells[idx].plant_id;
 
-                    if let Some(plant) = manager.get_plant_mut(parent_id) {
-                        
-                        // Handle Death immediately (this is safe because we just skip the rest)
-                        if plant.age >= plant.genome.max_height as f32 {
-                            wipe_plant(grid, parent_id);
-                            plant.alive = false;
-                            continue;
-                        }
+                    let (max_height, instructions_vec) = match manager.get_plant(parent_id) {
+                        Some(p) => {
+                            // Pokud je rostlina stará, ignorujeme ji (bude smazána v age_systems)
+                            if p.age >= p.genome.max_height as f32 { continue; }
+                            (p.genome.max_height, &p.genome.instructions)
+                        },
+                        None => continue,
+                    };
 
                         // Get Instruction
                         // Using 'cell_id' as index for instructions (Genetic Reader)
-                        if let Some(instruction) = plant.genome.instructions.0.get(grid.cells[idx].cell_id as usize) {
+                        if let Some(instruction) = instructions_vec.0.get(cell.cell_id as usize) {
                             
+                            let (x, y, z) = PlantGrid::get_xyz(idx);
                             // Define a helper to check bounds and queue growth
-                            let mut try_queue_growth = |target_idx: usize, instruction_code: u32| {
+                            let mut try_queue = |nx: usize, ny: usize, nz: usize, code: u32| {
+                                let target_idx = PlantGrid::get_index(nx, ny, nz);
+                                // Kontrola bounds a vzduchu (typ 0)
                                 if target_idx < grid.cells.len() && grid.cells[target_idx].cell_type == 0 {
-                                    // Don't grow yet! Just remember we want to.
-                                    pending_growth.push((idx, target_idx, instruction_code, parent_id));
+                                    pending_growth.push((idx, target_idx, code, parent_id));
                                 }
                             };
 
-                            if instruction.up > 0 {
-                                try_queue_growth(PlantGrid::get_index(x, y + 1, z), instruction.up);
-                            }
-                            if instruction.right > 0 {
-                                try_queue_growth(PlantGrid::get_index(x + 1, y, z), instruction.right);
-                            }
-                            if instruction.left > 0 && x > 0 {
-                                try_queue_growth(PlantGrid::get_index(x - 1, y, z), instruction.left);
-                            }
-                            if instruction.forward > 0 {
-                                try_queue_growth(PlantGrid::get_index(x, y, z + 1), instruction.forward);
-                            }
-                            if instruction.back > 0 && z > 0 {
-                                try_queue_growth(PlantGrid::get_index(x, y, z - 1), instruction.back);
-                            }
-                        }
-                    }
-                }
-            }
+                            if instruction.up > 0 && y < GRID_Y - 1 { try_queue(x, y + 1, z, instruction.up); }
+                            if instruction.right > 0 && x < GRID_X - 1 { try_queue(x + 1, y, z, instruction.right); }
+                            if instruction.left > 0 && x > 0 { try_queue(x - 1, y, z, instruction.left); }
+                            if instruction.forward > 0 && z < GRID_Z - 1 { try_queue(x, y, z + 1, instruction.forward); }
+                            if instruction.back > 0 && z > 0 { try_queue(x, y, z - 1, instruction.back); }
         }
     }
+}
 
     // --- PASS 2: APPLY (Write Only) ---
     // Now that the loops are done, we can safely update the grid
@@ -218,79 +204,116 @@ fn grow_plant(grid: &mut PlantGrid, mut manager: ResMut<PlantManager>) {
     }
     
     if grown {
-        age_plants(manager, grid);
         age_cells(grid);
         grid.is_dirty = true;
     }
 }
 
-pub fn wipe_plant(
-    grid: &mut PlantGrid, 
-    target_id: u32
-) {
-    // 1. Remove the "Soul" (Recycle the ID)
-    // manager.kill_plant(target_id);
+// pub fn wipe_plant(
+//     grid: &mut PlantGrid, 
+//     target_id: u32
+// ) {
+//     // 1. Remove the "Soul" (Recycle the ID)
+//     // manager.kill_plant(target_id);
 
-    // 2. Remove the "Body" (Erase Voxels)
-    // We iterate all cells. Since this is a flat array, it's very fast.
-    let mut cells_removed = 0;
+//     // 2. Remove the "Body" (Erase Voxels)
+//     // We iterate all cells. Since this is a flat array, it's very fast.
+//     let mut cells_removed = 0;
     
-    for i in 0..grid.cells.len() {
-        // Safety Check: Only target active PLANT cells (Type 1 or 3)
-        // This prevents us from accidentally clearing "Air" that happens to have ID 0
-        if grid.cells[i].cell_type == 1 && grid.cells[i].plant_id == target_id {
-            // Reset to clean state (Type 0, ID 0, etc.)
-            grid.cells[i] = Cell::default();
-            cells_removed += 1;
-        } else if grid.cells[i].cell_type == 3 && grid.cells[i].plant_id == target_id {
-            grid.cells[i].cell_type = 4;
-        }
-    }
+//     for i in 0..grid.cells.len() {
+//         // Safety Check: Only target active PLANT cells (Type 1 or 3)
+//         // This prevents us from accidentally clearing "Air" that happens to have ID 0
+//         if grid.cells[i].cell_type == 1 && grid.cells[i].plant_id == target_id {
+//             // Reset to clean state (Type 0, ID 0, etc.)
+//             grid.cells[i] = Cell::default();
+//             cells_removed += 1;
+//         } else if grid.cells[i].cell_type == 3 && grid.cells[i].plant_id == target_id {
+//             grid.cells[i].cell_type = 4;
+//         }
+//     }
 
-    // Only force a mesh rebuild if we actually changed something
-    if cells_removed > 0 {
-        grid.is_dirty = true;
-        let text = format!("Killed plant ID {}: Removed {} cells.", target_id, cells_removed);
-        log(&text);
-    }
-}
+//     // Only force a mesh rebuild if we actually changed something
+//     if cells_removed > 0 {
+//         grid.is_dirty = true;
+//         let text = format!("Killed plant ID {}: Removed {} cells.", target_id, cells_removed);
+//         log(&text);
+//     }
+// }
 
-pub fn age_plants(mut manager: ResMut<PlantManager>, grid: &mut PlantGrid) {
-    let mut plants_to_kill = Vec::new();
-    for plant in manager.plants.iter_mut() {
-        if let Some(plant) = plant {
-            plant.age += 1.0;
+// 2. Sloučená a optimalizovaná funkce pro stárnutí a mazání
+// Řeší problém "Death Lag Spike" pomocí BATCHINGU
 
-            // * Handling enge case of when a plant has no offsprings and reaches its limit ==> manual kill
-            if plant.age > plant.genome.max_height as f32 + 1.0 && plant.alive == true {
-                wipe_plant(grid, plant.id);
-                plants_to_kill.push(plant.id);
+// 3. Optimalizace age_cells (Linear Scan + Early Exit)
+pub fn age_cells(grid: &mut PlantGrid) {
+    let mut changed = false;
+
+    // Zase lineární iterace - mnohem rychlejší cache access
+    for cell in grid.cells.iter_mut() {
+        // Zajímá nás jen typ 3 (Bud), ostatní ignorujeme hned
+        if cell.cell_type == 3 {
+            cell.age += 1;
+            if cell.age > 2 {
+                cell.cell_type = 1; // Change to Stem
+                changed = true;
             }
         }
     }
 
-    for id in plants_to_kill {
-        manager.kill_plant(id);
+    if changed {
+        grid.is_dirty = true;
     }
 }
 
-pub fn age_cells(grid: &mut PlantGrid) {
-    let mut ids_to_change = Vec::new();
+pub fn scatter_seeds_on_death(manager: &mut PlantManager, grid: &mut PlantGrid) {
+    
+    // 1. KROK: Identifikace rostlin, které mají zemřít v tomto snímku
+    let mut dying_plant_ids: HashSet<u32> = HashSet::new();
 
-    for (i, cell) in grid.cells.iter_mut().enumerate() {
-        if matches!(cell.cell_type, 0 | 2 | 4) {
-            continue;
-        }
-        cell.age += 1;
-        if cell.age > 2 && cell.cell_type == 3 {
-            ids_to_change.push(i);
+    for plant_opt in manager.plants.iter_mut() {
+        if let Some(plant) = plant_opt {
+            if plant.alive {
+                plant.age += 1.0;
+                
+                // Pokud překročila maximální výšku (nebo jiný limit věku)
+                if plant.age > plant.genome.max_height as f32 {
+                    plant.alive = false; // Označíme jako mrtvou
+                    dying_plant_ids.insert(plant.id);
+                }
+            }
         }
     }
 
-    if !ids_to_change.is_empty() {
-        for i in ids_to_change {
-            grid.cells[i].cell_type = 1;
+    // Pokud nikdo neumírá, končíme (žádný průchod gridem = 0 ms CPU time)
+    if dying_plant_ids.is_empty() {
+        return;
+    }
+
+    // 2. KROK: Jediný bleskový průchod mřížkou
+    let mut grid_changed = false;
+
+    for cell in grid.cells.iter_mut() {
+        // Rychlý filtr: Zajímá nás jen Stonek (1) nebo Pupen (3)
+        // A jen pokud patří rostlině, která právě umírá
+        if (cell.cell_type == 1 || cell.cell_type == 3) && dying_plant_ids.contains(&cell.plant_id) {
+            
+            if cell.cell_type == 1 {
+                // SCÉNÁŘ A: Stonek -> Smazat (Vzduch)
+                *cell = Cell::default();
+            } else {
+                // SCÉNÁŘ B: Pupen -> Semínko
+                cell.cell_type = 4; 
+                // Resetujeme parametry, aby semínko začalo "čerstvé"
+                cell.age = 0;
+                cell.water = 10.0; // Dáme mu trochu vody do začátku
+                // DŮLEŽITÉ: Necháváme 'cell.plant_id' stejné! 
+                // Semínko si nese ID rodiče, aby si pak mohlo přečíst jeho genom.
+            }
+            
+            grid_changed = true;
         }
+    }
+
+    if grid_changed {
         grid.is_dirty = true;
     }
 }

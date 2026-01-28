@@ -5,9 +5,9 @@ use block_mesh::{MergeVoxel, Voxel, VoxelVisibility};
 use ndshape::ConstShape3u32;
 
 // Constants for grid size
-pub const GRID_X: usize = 64;
+pub const GRID_X: usize = 128;
 pub const GRID_Y: usize = 64;
-pub const GRID_Z: usize = 64;
+pub const GRID_Z: usize = 128;
 const GRID_X_32: u32 = GRID_X as u32;
 const GRID_Y_32: u32 = GRID_Y as u32;
 const GRID_Z_32: u32 = GRID_Z as u32;
@@ -65,10 +65,17 @@ pub struct Genome {
 
 impl Genome {
     pub fn mutate(&mut self) {
-        self.color_trait[0] = self.color_trait[0] + rand::random_range(-0.05..0.05);
-        self.color_trait[1] = self.color_trait[1] + rand::random_range(-0.05..0.05);
-        self.color_trait[2] = self.color_trait[2] + rand::random_range(-0.05..0.05);
-        if rand::random_range(1..10) < 2 { if self.max_height >= 15 { self.max_height = self.max_height + rand::random_range((-2i32) as u32..2 as u32); } else { self.max_height = self.max_height + rand::random_range(1..2 as u32); } }
+        // Color mutation
+        self.color_trait[0] = (self.color_trait[0] + rand::random_range(-0.05..0.05)).clamp(0.0, 1.0);
+        self.color_trait[1] = (self.color_trait[1] + rand::random_range(-0.05..0.05)).clamp(0.0, 1.0);
+        self.color_trait[2] = (self.color_trait[2] + rand::random_range(-0.05..0.05)).clamp(0.0, 1.0);
+
+        // Max height mutation (Fixed logic)
+        if rand::random_range(0..10) < 2 {
+            let change: i32 = rand::random_range(-2..=2); // inclusive range
+            let new_height = (self.max_height as i32 + change).max(2); // Minimum 2 to keep create_genome happy
+            self.max_height = new_height as u32;
+        }
     }
 }
 

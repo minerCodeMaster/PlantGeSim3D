@@ -43,11 +43,9 @@ fn schedule_mesh_task(
         // 2. Extract Color Map
         // We can't access 'Res<PlantManager>' in the thread, so we extract just the colors we need now.
         let mut color_map: HashMap<u32, [f32; 4]> = HashMap::new();
-        for plant_id in cells_snapshot.iter().filter_map(|c| Some(c.plant_id)) {
-            if !color_map.contains_key(&plant_id) {
-                if let Some(plant) = manager.get_plant(plant_id) {
-                    color_map.insert(plant_id, plant.genome.color_trait);
-                }
+        for plant_opt in manager.plants.iter() {
+            if let Some(plant) = plant_opt {
+                color_map.insert(plant.id, plant.genome.color_trait);
             }
         }
 
