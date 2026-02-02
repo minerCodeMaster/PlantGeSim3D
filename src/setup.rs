@@ -24,11 +24,10 @@ impl Default for CameraSensitivity {
 
 fn setup_ground(mut query: Query<&mut PlantGrid>) {
     for mut grid in query.iter_mut() {        
-        let center_y = GRID_Y / 2 - 1;
         
         for x in 0..GRID_X {
             for z in 0..GRID_Z {
-                let idx = PlantGrid::get_index(x, center_y, z);
+                let idx = PlantGrid::get_index(x, 0, z);
                 if idx < grid.cells.len() {
                     grid.cells[idx].cell_type = 2; // Ground
                     grid.cells[idx].plant_id = 0;  // Irrelevant for ground
@@ -66,7 +65,7 @@ fn setup_3d_field(mut commands: Commands, mut materials: ResMut<Assets<StandardM
     commands.spawn((
         Camera3d::default(),
         CameraSensitivity::default(),
-        Transform::from_xyz(-2.5, 4.5, 9.0).looking_at(Vec3::ZERO, Vec3::Y),
+        Transform::from_xyz(1.0, 0.0, 1.0).looking_at(Vec3::ZERO, Vec3::Y),
     ));
 
     commands.spawn((

@@ -6,7 +6,7 @@ use ndshape::ConstShape3u32;
 
 // Constants for grid size
 pub const GRID_X: usize = 128;
-pub const GRID_Y: usize = 64;
+pub const GRID_Y: usize = 38;
 pub const GRID_Z: usize = 128;
 const GRID_X_32: u32 = GRID_X as u32;
 const GRID_Y_32: u32 = GRID_Y as u32;

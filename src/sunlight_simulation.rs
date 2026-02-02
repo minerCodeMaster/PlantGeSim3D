@@ -9,8 +9,6 @@ impl Plugin for SunlightSimulationPlugin {
     }
 }
 
-use bevy::tasks::ComputeTaskPool; // Potřeba pro paralelismus
-
 #[derive(Resource)]
 struct SunTimer(Timer);
 
