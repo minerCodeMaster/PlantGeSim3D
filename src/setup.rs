@@ -42,11 +42,25 @@ fn setup_ground(mut query: Query<&mut PlantGrid>) {
 fn setup_3d_field(mut commands: Commands, mut materials: ResMut<Assets<StandardMaterial>>) {
 
     commands.spawn((
-        PointLight {
-            shadows_enabled: true,
+        // PointLight {
+        //     ..default()
+        // },
+        // AmbientLight {
+        //     color: Color::WHITE,
+        //     brightness: 0.2,
+        //     affects_lightmapped_meshes: true
+        // },
+        DirectionalLight {
+            color: Color::WHITE,
+            shadows_enabled: false,
             ..default()
         },
-        Transform::from_xyz(4.0, 8.0, 4.0),
+        Transform::from_rotation(Quat::from_euler(
+            EulerRot::XYZ,
+            -std::f32::consts::FRAC_PI_4, // Pitch
+            std::f32::consts::FRAC_PI_4,  // Yaw
+            0.0,                          // Roll
+        )),
     ));
 
     commands.spawn((

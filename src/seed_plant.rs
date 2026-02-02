@@ -35,13 +35,13 @@ impl Plugin for SeedPlantPlugin {
 
 pub fn create_genome(max_height: u32) -> InstructionsVec {
     let mut genome = Vec::new();
-    for _ in 1..max_height {
+    for _ in 1..50 {
         genome.push(Instructions {
-            up: if rand::random_range(1..10) > 5 { rand::random_range(1..max_height) } else { 0 },
-            right: if rand::random_range(1..10) > 7 { rand::random_range(1..max_height) } else { 0 },
-            left: if rand::random_range(1..10) > 7 { rand::random_range(1..max_height) } else { 0 },
-            forward: if rand::random_range(1..10) > 7 { rand::random_range(1..max_height) } else { 0 },
-            back: if rand::random_range(1..10) > 7 { rand::random_range(1..max_height) } else { 0 },
+            up: if rand::random_range(1..10) > 5 { rand::random_range(1..50) } else { 0 },
+            right: if rand::random_range(1..10) > 7 { rand::random_range(1..50) } else { 0 },
+            left: if rand::random_range(1..10) > 7 { rand::random_range(1..50) } else { 0 },
+            forward: if rand::random_range(1..10) > 7 { rand::random_range(1..50) } else { 0 },
+            back: if rand::random_range(1..10) > 7 { rand::random_range(1..50) } else { 0 },
         });
     }
     return InstructionsVec(genome);
@@ -208,40 +208,6 @@ fn grow_plant(grid: &mut PlantGrid, manager: &mut PlantManager) {
         grid.is_dirty = true;
     }
 }
-
-// pub fn wipe_plant(
-//     grid: &mut PlantGrid, 
-//     target_id: u32
-// ) {
-//     // 1. Remove the "Soul" (Recycle the ID)
-//     // manager.kill_plant(target_id);
-
-//     // 2. Remove the "Body" (Erase Voxels)
-//     // We iterate all cells. Since this is a flat array, it's very fast.
-//     let mut cells_removed = 0;
-    
-//     for i in 0..grid.cells.len() {
-//         // Safety Check: Only target active PLANT cells (Type 1 or 3)
-//         // This prevents us from accidentally clearing "Air" that happens to have ID 0
-//         if grid.cells[i].cell_type == 1 && grid.cells[i].plant_id == target_id {
-//             // Reset to clean state (Type 0, ID 0, etc.)
-//             grid.cells[i] = Cell::default();
-//             cells_removed += 1;
-//         } else if grid.cells[i].cell_type == 3 && grid.cells[i].plant_id == target_id {
-//             grid.cells[i].cell_type = 4;
-//         }
-//     }
-
-//     // Only force a mesh rebuild if we actually changed something
-//     if cells_removed > 0 {
-//         grid.is_dirty = true;
-//         let text = format!("Killed plant ID {}: Removed {} cells.", target_id, cells_removed);
-//         log(&text);
-//     }
-// }
-
-// 2. Sloučená a optimalizovaná funkce pro stárnutí a mazání
-// Řeší problém "Death Lag Spike" pomocí BATCHINGU
 
 // 3. Optimalizace age_cells (Linear Scan + Early Exit)
 pub fn age_cells(grid: &mut PlantGrid) {

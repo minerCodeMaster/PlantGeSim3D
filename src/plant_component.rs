@@ -73,7 +73,7 @@ impl Genome {
         // Max height mutation (Fixed logic)
         if rand::random_range(0..10) < 2 {
             let change: i32 = rand::random_range(-2..=2); // inclusive range
-            let new_height = (self.max_height as i32 + change).max(2); // Minimum 2 to keep create_genome happy
+            let new_height = (self.max_height as i32 + change).max(15); // Minimum 15 to keep create_genome happy
             self.max_height = new_height as u32;
         }
     }
