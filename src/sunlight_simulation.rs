@@ -1,27 +1,17 @@
 use bevy::prelude::*;
-use crate::{plant_component::{GRID_X, GRID_Y, GRID_Z, PlantGrid}, states::pause_state::PausedState};
+use crate::{global_tickrate::Ticker, plant_component::{GRID_X, GRID_Y, GRID_Z, PlantGrid}, states::pause_state::PausedState};
 
 pub struct SunlightSimulationPlugin;
 
 impl Plugin for SunlightSimulationPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Update, simulate_sunlight.run_if(in_state(PausedState::Running))).init_resource::<SunTimer>();
-    }
-}
-
-#[derive(Resource)]
-struct SunTimer(Timer);
-
-impl Default for SunTimer {
-    fn default() -> Self {
-        // Spustit jen jednou za 0.2 sekundy (5 FPS pro logiku)
-        Self(Timer::from_seconds(0.2, TimerMode::Repeating))
+        app.add_systems(Update, simulate_sunlight.run_if(in_state(PausedState::Running)));
     }
 }
 
 fn simulate_sunlight(
     time: Res<Time>, 
-    mut timer: ResMut<SunTimer>, 
+    mut timer: ResMut<Ticker>, 
     mut query: Query<&mut PlantGrid>
 ) {
     // 1. THROTTLING: Pokud neuběhl čas, nic nedělej.

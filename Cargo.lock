@@ -9,6 +9,7 @@ dependencies = [
  "bevy",
  "block-mesh",
  "color-print",
+ "console_error_panic_hook",
  "futures-lite",
  "log",
  "ndshape",

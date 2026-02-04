@@ -1,5 +1,5 @@
 use bevy::prelude::*;
-use std::time::Duration;
+use crate::global_tickrate::Ticker;
 use crate::picker::PickerState;
 use crate::plant_component::{Cell, GRID_X, GRID_Y, GRID_Z, Genome, Instructions, InstructionsVec, PlantGrid, PlantManager};
 
@@ -8,27 +8,11 @@ use crate::states::pause_state::PausedState;
 
 use std::collections::HashSet; // Nutné pro rychlé vyhledávání ID
 
-// 1. Define a Resource to hold the tickrate configuration
-#[derive(Resource)]
-pub struct GrowthSettings {
-    pub timer: Timer,
-}
-
-impl Default for GrowthSettings {
-    fn default() -> Self {
-        Self {
-            // Default: Grow every 0.5 seconds, repeating
-            timer: Timer::from_seconds(0.5, TimerMode::Repeating),
-        }
-    }
-}
-
 pub struct SeedPlantPlugin;
 
 impl Plugin for SeedPlantPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<GrowthSettings>() // Initialize the resource
-        .add_systems(Update, (seed_plant, adjust_tickrate))
+        app.add_systems(Update, (seed_plant))
         .add_systems(Update, grow_plants.run_if(in_state(PausedState::Running)));
     }
 }
@@ -95,50 +79,16 @@ fn seed_plant(
 
 // 2. The Growth System using the Tickrate
 fn grow_plants(
-    time: Res<Time>,
-    mut settings: ResMut<GrowthSettings>,
+    ticker: ResMut<Ticker>,
     mut query: Single<&mut PlantGrid>,
     mut manager: ResMut<PlantManager>,
 ) {
-    // Tick the timer
-    settings.timer.tick(time.delta());
 
-    if settings.timer.just_finished() {
+    if ticker.0.just_finished() {
         // --- GROWTH LOGIC HAPPENS HERE ---
         manage_seeds(&mut query, &mut manager);
         grow_plant(&mut query, &mut manager);
         scatter_seeds_on_death(&mut manager, &mut query);
-    }
-}
-
-// 3. System to edit tickrate midrun
-// TODO: Make thgis more responsive
-fn adjust_tickrate(
-    keys: Res<ButtonInput<KeyCode>>,
-    mut settings: ResMut<GrowthSettings>,
-) {
-    let mut changed = false;
-    let current_duration = settings.timer.duration().as_secs_f32();
-    
-    // Key Up: Faster (Lower duration)
-    if keys.just_pressed(KeyCode::ArrowUp) {
-        let new_duration = (current_duration - 0.1).max(0.05); // Cap at 0.05s
-        settings.timer.set_duration(Duration::from_secs_f32(new_duration));
-        println!("Tickrate increased: Every {:.2}s", new_duration);
-        changed = true;
-    }
-
-    // Key Down: Slower (Higher duration)
-    if keys.just_pressed(KeyCode::ArrowDown) {
-        let new_duration = current_duration + 0.1;
-        settings.timer.set_duration(Duration::from_secs_f32(new_duration));
-        println!("Tickrate decreased: Every {:.2}s", new_duration);
-        changed = true;
-    }
-
-    // Reset timer immediately if changed so we don't wait for the old long cycle
-    if changed {
-        settings.timer.reset();
     }
 }
 
@@ -147,58 +97,97 @@ fn grow_plant(grid: &mut PlantGrid, manager: &mut PlantManager) {
     // Store pending updates here: (source_index, target_index, new_cell_id, plant_id)
     let mut pending_growth: Vec<(usize, usize, u32, u32)> = Vec::new(); 
 
-    for (idx, cell) in grid.cells.iter().enumerate() {
-                // Check if it's a Bud (3)
-                if idx < grid.cells.len() && grid.cells[idx].cell_type == 3 {
-                    let parent_id = grid.cells[idx].plant_id;
+    let mut energy_harvest = vec![0.0; manager.plants.len()];
 
-                    let (max_height, instructions_vec) = match manager.get_plant(parent_id) {
-                        Some(p) => {
-                            // Pokud je rostlina stará, ignorujeme ji (bude smazána v age_systems)
-                            if p.age >= p.genome.max_height as f32 { continue; }
-                            (p.genome.max_height, &p.genome.instructions)
-                        },
-                        None => continue,
-                    };
-
-                        // Get Instruction
-                        // Using 'cell_id' as index for instructions (Genetic Reader)
-                        if let Some(instruction) = instructions_vec.0.get(cell.cell_id as usize) {
-                            
-                            let (x, y, z) = PlantGrid::get_xyz(idx);
-                            // Define a helper to check bounds and queue growth
-                            let mut try_queue = |nx: usize, ny: usize, nz: usize, code: u32| {
-                                let target_idx = PlantGrid::get_index(nx, ny, nz);
-                                // Kontrola bounds a vzduchu (typ 0)
-                                if target_idx < grid.cells.len() && grid.cells[target_idx].cell_type == 0 {
-                                    pending_growth.push((idx, target_idx, code, parent_id));
-                                }
-                            };
-
-                            if instruction.up > 0 && y < GRID_Y - 1 { try_queue(x, y + 1, z, instruction.up); }
-                            if instruction.right > 0 && x < GRID_X - 1 { try_queue(x + 1, y, z, instruction.right); }
-                            if instruction.left > 0 && x > 0 { try_queue(x - 1, y, z, instruction.left); }
-                            if instruction.forward > 0 && z < GRID_Z - 1 { try_queue(x, y, z + 1, instruction.forward); }
-                            if instruction.back > 0 && z > 0 { try_queue(x, y, z - 1, instruction.back); }
+    for cell in grid.cells.iter_mut() {
+        if cell.energy > 0.0 {
+            // Safety check for ID bounds
+            if (cell.plant_id as usize) < energy_harvest.len() {
+                energy_harvest[cell.plant_id as usize] += cell.energy;
+            }
+            cell.energy = 0.0; // Reset energy (Write allowed here)
         }
     }
-}
+
+    for (idx, cell) in grid.cells.iter().enumerate() {
+
+        // Check if it's a Bud (3)
+        if idx < grid.cells.len() && grid.cells[idx].cell_type == 3 {
+            let parent_id = grid.cells[idx].plant_id;
+
+            let (max_height, instructions_vec) = match manager.get_plant(parent_id) {
+                Some(p) => {
+                    // Pokud je rostlina stará, ignorujeme ji (bude smazána v age_systems)
+                    if p.age >= p.genome.max_height as f32 { continue; }
+                    (p.genome.max_height, &p.genome.instructions)
+                },
+                None => continue,
+            };
+
+            // Get Instruction
+            // Using 'cell_id' as index for instructions (Genetic Reader)
+            if let Some(instruction) = instructions_vec.0.get(cell.cell_id as usize) {
+                
+                let (x, y, z) = PlantGrid::get_xyz(idx);
+                // Define a helper to check bounds and queue growth
+                let mut try_queue = |nx: usize, ny: usize, nz: usize, code: u32| {
+                    let target_idx = PlantGrid::get_index(nx, ny, nz);
+                    // Kontrola bounds a vzduchu (typ 0)
+                    if target_idx < grid.cells.len() && grid.cells[target_idx].cell_type == 0 {
+                        pending_growth.push((idx, target_idx, code, parent_id));
+                    }
+                };
+
+                if instruction.up > 0 && y < GRID_Y - 1 { try_queue(x, y + 1, z, instruction.up); }
+                if instruction.right > 0 && x < GRID_X - 1 { try_queue(x + 1, y, z, instruction.right); }
+                if instruction.left > 0 && x > 0 { try_queue(x - 1, y, z, instruction.left); }
+                if instruction.forward > 0 && z < GRID_Z - 1 { try_queue(x, y, z + 1, instruction.forward); }
+                if instruction.back > 0 && z > 0 { try_queue(x, y, z - 1, instruction.back); }
+            }
+        }
+    }
+
+    // Update the global PlantManager with the energy we just harvested
+    for (id, energy) in energy_harvest.iter().enumerate() {
+        if *energy > 0.0 {
+            if let Some(plant) = manager.get_plant_mut(id as u32) {
+                plant.total_energy += *energy;
+            }
+        }
+    }
 
     // --- PASS 2: APPLY (Write Only) ---
     // Now that the loops are done, we can safely update the grid
     for (source_idx, target_idx, new_cell_id, parent_id) in pending_growth {
         
-        // Double check target is still empty (in case two plants fought for same spot)
-        if grid.cells[target_idx].cell_type == 0 {
+        // 1. Collision Check
+        if target_idx >= grid.cells.len() || grid.cells[target_idx].cell_type != 0 {
+            continue;
+        }
+
+        // 2. Energy Check (The new logic)
+        let can_afford = if let Some(plant) = manager.get_plant_mut(parent_id) {
+            if plant.total_energy >= 1.5 {
+                plant.total_energy -= 1.5;
+                true
+            } else {
+                false
+            }
+        } else {
+            false
+        };
+
+        if can_afford {
             // Create new Bud
             grid.cells[target_idx].cell_type = 3;
             grid.cells[target_idx].plant_id = parent_id;
             grid.cells[target_idx].water = 10.0;
             grid.cells[target_idx].cell_id = new_cell_id;
+            grid.cells[target_idx].age = 0; // Reset age for new cell
 
             // Turn old Bud into Stem
             grid.cells[source_idx].cell_type = 1;
-
+            
             grown = true;
         }
     }
@@ -314,7 +303,7 @@ pub fn manage_seeds(
                     deleted.push(info.0);
                 }
                 2 => {
-                    if rand::random() {
+                    // if rand::random() {
                         let coords = PlantGrid::get_xyz(*old_idx);
 
                         let original_genome = &manager.get_plant(info.0).unwrap().genome;
@@ -331,10 +320,10 @@ pub fn manage_seeds(
                         grid.cells[*old_idx].cell_id = 1;
                         grid.cells[*old_idx].plant_id = new_plant_id;
                         deleted.push(info.0);
-                    }else{
-                        grid.cells[*old_idx] = Cell::default();
-                        deleted.push(info.0);
-                    }
+                    // }else{
+                    //     grid.cells[*old_idx] = Cell::default();
+                    //     deleted.push(info.0);
+                    // }
                 }
                 _ => {
                     grid.cells[*old_idx] = Cell::default();
