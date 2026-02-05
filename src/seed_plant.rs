@@ -8,24 +8,27 @@ use crate::states::pause_state::PausedState;
 
 use std::collections::HashSet; // Nutné pro rychlé vyhledávání ID
 
+const METABOLIC_COST: f32 = 0.5; // Cost per existing cell per tick
+const GROWTH_COST: f32 = 1.5;     // Cost to grow one new bud
+
 pub struct SeedPlantPlugin;
 
 impl Plugin for SeedPlantPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Update, (seed_plant))
+        app.add_systems(Update, seed_plant)
         .add_systems(Update, grow_plants.run_if(in_state(PausedState::Running)));
     }
 }
 
-pub fn create_genome(max_height: u32) -> InstructionsVec {
+pub fn create_genome() -> InstructionsVec {
     let mut genome = Vec::new();
-    for _ in 1..50 {
+    for _ in 1..20 {
         genome.push(Instructions {
-            up: if rand::random_range(1..10) > 5 { rand::random_range(1..50) } else { 0 },
-            right: if rand::random_range(1..10) > 7 { rand::random_range(1..50) } else { 0 },
-            left: if rand::random_range(1..10) > 7 { rand::random_range(1..50) } else { 0 },
-            forward: if rand::random_range(1..10) > 7 { rand::random_range(1..50) } else { 0 },
-            back: if rand::random_range(1..10) > 7 { rand::random_range(1..50) } else { 0 },
+            up: if rand::random_range(1..10) > 7 { rand::random_range(1..20) } else { 0 }, //? Made this 3 in 10 also to try to push plant growth more towards the mutations
+            right: if rand::random_range(1..10) > 7 { rand::random_range(1..20) } else { 0 },
+            left: if rand::random_range(1..10) > 7 { rand::random_range(1..20) } else { 0 },
+            forward: if rand::random_range(1..10) > 7 { rand::random_range(1..20) } else { 0 },
+            back: if rand::random_range(1..10) > 7 { rand::random_range(1..20) } else { 0 },
         });
     }
     return InstructionsVec(genome);
@@ -59,7 +62,7 @@ fn seed_plant(
 
                 let max_height = rand::random_range(20..30);
 
-                let genome: Genome = Genome { growth_rate: (rand::random_range(0.2..1.0)), max_height: (max_height), color_trait: (random_color), instructions: create_genome(max_height) };
+                let genome: Genome = Genome { growth_rate: (rand::random_range(0.2..1.0)), max_height: (max_height), color_trait: (random_color), instructions: create_genome() };
                 
                 let new_plant_id = manager.register_plant(
                     genome, 
@@ -84,7 +87,7 @@ fn grow_plants(
     mut manager: ResMut<PlantManager>,
 ) {
 
-    if ticker.0.just_finished() {
+    if ticker.timer.just_finished() && ticker.step % 2 != 1 {
         // --- GROWTH LOGIC HAPPENS HERE ---
         manage_seeds(&mut query, &mut manager);
         grow_plant(&mut query, &mut manager);
@@ -98,14 +101,45 @@ fn grow_plant(grid: &mut PlantGrid, manager: &mut PlantManager) {
     let mut pending_growth: Vec<(usize, usize, u32, u32)> = Vec::new(); 
 
     let mut energy_harvest = vec![0.0; manager.plants.len()];
+    let mut cell_counts = vec![0; manager.plants.len()];
 
+    // --- PHASE 1: HARVEST & CENSUS ---
+    // Iterate ALL cells to harvest energy AND count cells for metabolic cost
     for cell in grid.cells.iter_mut() {
-        if cell.energy > 0.0 {
-            // Safety check for ID bounds
-            if (cell.plant_id as usize) < energy_harvest.len() {
-                energy_harvest[cell.plant_id as usize] += cell.energy;
+        // Only process cells that belong to a valid plant (ID > 0 usually, assuming 0 is default/null)
+        // However, your code seems to rely on the manager vector size. 
+        if (cell.plant_id as usize) < manager.plants.len() {
+            
+            // 1. Count the cell (if it's not Air/Wall/etc, assuming Type 0 is Air)
+            if cell.cell_type != 0 {
+                cell_counts[cell.plant_id as usize] += 1;
             }
-            cell.energy = 0.0; // Reset energy (Write allowed here)
+
+            // 2. Harvest Energy
+            if cell.energy > 0.0 {
+                energy_harvest[cell.plant_id as usize] += cell.energy;
+                cell.energy = 0.0; // Reset energy
+            }
+        }
+    }
+
+    // --- PHASE 2: METABOLISM UPDATE ---
+    // Apply harvest and subtract living costs BEFORE scanning for growth
+    for (id, energy_gain) in energy_harvest.iter().enumerate() {
+        if let Some(plant) = manager.get_plant_mut(id as u32) {
+            // Add harvested energy
+            plant.total_energy += *energy_gain;
+
+            // Calculate metabolic cost for this plant
+            let maintenance_cost = (cell_counts[id] as f32) * METABOLIC_COST;
+
+            // Subtract cost
+            plant.total_energy -= maintenance_cost;
+
+            // Optional: prevent negative energy
+            if plant.total_energy < 0.0 {
+                plant.total_energy = 0.0;
+            }
         }
     }
 
@@ -115,7 +149,7 @@ fn grow_plant(grid: &mut PlantGrid, manager: &mut PlantManager) {
         if idx < grid.cells.len() && grid.cells[idx].cell_type == 3 {
             let parent_id = grid.cells[idx].plant_id;
 
-            let (max_height, instructions_vec) = match manager.get_plant(parent_id) {
+            let (_max_height, instructions_vec) = match manager.get_plant(parent_id) {
                 Some(p) => {
                     // Pokud je rostlina stará, ignorujeme ji (bude smazána v age_systems)
                     if p.age >= p.genome.max_height as f32 { continue; }
@@ -156,19 +190,20 @@ fn grow_plant(grid: &mut PlantGrid, manager: &mut PlantManager) {
         }
     }
 
-    // --- PASS 2: APPLY (Write Only) ---
-    // Now that the loops are done, we can safely update the grid
+    // --- PHASE 4: APPLY GROWTH (Check Affordability Individually) ---
     for (source_idx, target_idx, new_cell_id, parent_id) in pending_growth {
         
-        // 1. Collision Check
+        // 1. Collision Check (in case multiple buds tried to grow into the same spot)
         if target_idx >= grid.cells.len() || grid.cells[target_idx].cell_type != 0 {
             continue;
         }
 
-        // 2. Energy Check (The new logic)
+        // 2. Individual Affordability Check
+        // We check the energy RIGHT NOW. If it was depleted by a previous bud in this loop,
+        // this check will fail, effectively "breaking" the growth loop for this plant.
         let can_afford = if let Some(plant) = manager.get_plant_mut(parent_id) {
-            if plant.total_energy >= 1.5 {
-                plant.total_energy -= 1.5;
+            if plant.total_energy >= GROWTH_COST {
+                plant.total_energy -= GROWTH_COST;
                 true
             } else {
                 false
@@ -183,7 +218,7 @@ fn grow_plant(grid: &mut PlantGrid, manager: &mut PlantManager) {
             grid.cells[target_idx].plant_id = parent_id;
             grid.cells[target_idx].water = 10.0;
             grid.cells[target_idx].cell_id = new_cell_id;
-            grid.cells[target_idx].age = 0; // Reset age for new cell
+            grid.cells[target_idx].age = 0; 
 
             // Turn old Bud into Stem
             grid.cells[source_idx].cell_type = 1;

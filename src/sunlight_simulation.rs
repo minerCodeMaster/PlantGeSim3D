@@ -15,7 +15,7 @@ fn simulate_sunlight(
     mut query: Query<&mut PlantGrid>
 ) {
     // 1. THROTTLING: Pokud neuběhl čas, nic nedělej.
-    if !timer.0.tick(time.delta()).is_finished() {
+    if !timer.timer.tick(time.delta()).just_finished() && timer.step % 2 != 0 {
         return;
     }
 
@@ -36,7 +36,7 @@ fn simulate_sunlight(
                     let cell = &mut grid.cells[idx];
 
                     if cell.cell_type == 1 { 
-                        cell.energy += sunlight_intensity;
+                        cell.energy += (sunlight_intensity * y as f32 * 0.3).max(1.0);
                         sunlight_intensity *= 0.5;
                     }
                      // Air (0) nechává světlo projít, nemusíme nic dělat
