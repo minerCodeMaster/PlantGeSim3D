@@ -7,14 +7,15 @@ mod setup;
 mod states;
 mod set_fullscreen;
 mod plant_component;
-mod seed_plant;
+// mod seed_plant;
 mod update_mesh;
 mod picker;
 mod sunlight_simulation;
 mod debug;
 mod global_tickrate;
+mod plants;
 
-use crate::{camera::CameraControlPlugin, debug::DebugUIPlugin, global_tickrate::GlobalTicker, picker::PickerPlugin, seed_plant::SeedPlantPlugin, set_fullscreen::SetWindowModPlugin, setup::SetupFieldPlugin, states::{pause_state::{PauseLogicPlugin, PausedState}, screen_state::{ScreenState, ScreenStatePlugin}}, sunlight_simulation::SunlightSimulationPlugin, update_mesh::UpdateMeshPlugin};
+use crate::{camera::CameraControlPlugin, debug::DebugUIPlugin, global_tickrate::GlobalTicker, picker::PickerPlugin, plants::SeedPlantPlugin, set_fullscreen::SetWindowModPlugin, setup::SetupFieldPlugin, states::{pause_state::{PauseLogicPlugin, PausedState}, screen_state::{ScreenState, ScreenStatePlugin}}, sunlight_simulation::SunlightSimulationPlugin, update_mesh::UpdateMeshPlugin};
 
 #[derive(Resource, Debug, Default)]
 pub struct LaunchArgs {
