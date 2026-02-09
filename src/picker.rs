@@ -92,7 +92,7 @@ fn debug_picker(
                     gz as f32 - offset_z + 0.5,
                 ));
                 
-                gizmos.cuboid(
+                gizmos.cube(
                     Transform::from_translation(world_pos).with_scale(Vec3::ONE * 1.05), // slightly larger
                     Color::srgb(1.0, 0.0, 0.0), // RED
                 );
@@ -118,7 +118,7 @@ fn debug_picker(
                     gz as f32 - offset_z + 0.5,
                 ));
                 
-                gizmos.cuboid(
+                gizmos.cube(
                     Transform::from_translation(world_pos).with_scale(Vec3::ONE * 1.05), // slightly larger
                     Color::srgb(1.0, 0.0, 0.0), // RED
                 );

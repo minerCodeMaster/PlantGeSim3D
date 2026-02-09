@@ -1,6 +1,9 @@
 use std::env;
 
 use bevy::{prelude::*, window::WindowResolution};
+use bevy_prng::ChaCha8Rng;
+use bevy_rand::prelude::*;
+use rand_core::SeedableRng;
 
 mod camera; // Tell Rust this file exists
 mod setup;
@@ -21,6 +24,13 @@ use crate::{camera::CameraControlPlugin, debug::DebugUIPlugin, global_tickrate::
 pub struct LaunchArgs {
     pub debug_mode: bool,
     pub fullscreen: bool
+}
+
+#[derive(Resource, Default, Reflect)]
+#[reflect(Resource)]
+pub struct WorldSeed {
+    pub value: [u8; 32],
+    pub just_updated: bool, // Flag to trigger logic
 }
 
 fn main() {
@@ -47,8 +57,27 @@ fn main() {
         ..Default::default()
     }))
     .insert_resource(LaunchArgs { debug_mode: is_debug, fullscreen: is_fullscreen })
+    .insert_resource(WorldSeed { value: [0; 32], just_updated: false })
     .add_plugins((DebugUIPlugin, UpdateMeshPlugin, SetupFieldPlugin, ScreenStatePlugin, SetWindowModPlugin, CameraControlPlugin, PauseLogicPlugin, SeedPlantPlugin, PickerPlugin, SunlightSimulationPlugin, GlobalTicker)) // <--- Logic injected here
+    .add_plugins(EntropyPlugin::<ChaCha8Rng>::with_seed([0; 32]))
+    .add_systems(Update, apply_manual_seed)
     .init_state::<PausedState>()
     .init_state::<ScreenState>()
     .run();
+}
+
+pub fn apply_manual_seed(
+    mut seed_res: ResMut<WorldSeed>,
+    // We mutably access the Global Entropy resource provided by the plugin
+    mut global_rng: Single<&mut ChaCha8Rng, With<GlobalRng>>,
+) {
+    if seed_res.just_updated {
+        println!("♻️ Reseeding RNG with: {:?}", seed_res.value);
+        
+        // OVERWRITE the global RNG state
+        // This resets the stream. The next fork_rng() will be deterministic based on this new seed.
+        **global_rng = ChaCha8Rng::from_seed(seed_res.value);      
+        
+        seed_res.just_updated = false;
+    }
 }

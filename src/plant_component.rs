@@ -1,8 +1,11 @@
 use std::ops::Index;
 
 use bevy::prelude::*;
+use bevy_prng::ChaCha8Rng;
+use bevy_rand::traits::ForkableRng;
 use block_mesh::{MergeVoxel, Voxel, VoxelVisibility};
 use ndshape::ConstShape3u32;
+use rand_core::RngCore;
 
 // Constants for grid size
 pub const GRID_X: usize = 128;
@@ -64,15 +67,19 @@ pub struct Genome {
 }
 
 impl Genome {
-    pub fn mutate(&mut self) {
+    pub fn mutate(&mut self, rng: &mut ChaCha8Rng) {
         // Color mutation
-        self.color_trait[0] = (self.color_trait[0] + rand::random_range(-0.05..0.05)).clamp(0.0, 1.0);
-        self.color_trait[1] = (self.color_trait[1] + rand::random_range(-0.05..0.05)).clamp(0.0, 1.0);
-        self.color_trait[2] = (self.color_trait[2] + rand::random_range(-0.05..0.05)).clamp(0.0, 1.0);
+        let r1 = (rng.next_u32() as f32 / u32::MAX as f32) * 0.1 - 0.05;
+        let r2 = (rng.next_u32() as f32 / u32::MAX as f32) * 0.1 - 0.05;
+        let r3 = (rng.next_u32() as f32 / u32::MAX as f32) * 0.1 - 0.05;
+
+        self.color_trait[0] = (self.color_trait[0] + r1).clamp(0.0, 1.0);
+        self.color_trait[1] = (self.color_trait[1] + r2).clamp(0.0, 1.0);
+        self.color_trait[2] = (self.color_trait[2] + r3).clamp(0.0, 1.0);
 
         // Max height mutation (Fixed logic)
-        if rand::random_range(0..10) < 2 {
-            let change: i32 = rand::random_range(-2..=2); // inclusive range
+        if (rng.next_u32() % 10) < 2 {            
+            let change: i32 = (rng.next_u32() % 5) as i32 - 2;
             let new_height = (self.max_height as i32 + change).max(15); // Minimum 15 to keep create_genome happy
             self.max_height = new_height as u32;
         }
@@ -108,6 +115,7 @@ pub struct PlantData {
     pub age: f32,
     pub root_pos: (usize, usize, usize), // Where the plant started
     pub alive: bool,
+    pub rng: ChaCha8Rng,
 }
 
 #[derive(Component)]
@@ -167,7 +175,10 @@ impl Default for PlantManager {
 }
 
 impl PlantManager {
-    pub fn register_plant(&mut self, genome: Genome, root: (usize, usize, usize)) -> u32 {
+    pub fn register_plant(&mut self, genome: Genome, root: (usize, usize, usize), source_rng: &mut ChaCha8Rng) -> u32 {
+
+        let plant_rng = source_rng.fork_rng();
+
         let new_plant_data = |id| PlantData {
             id,
             genome,
@@ -175,6 +186,7 @@ impl PlantManager {
             age: 0.0,
             root_pos: root,
             alive: true,
+            rng: plant_rng,
         };
 
         if let Some(recycled_id) = self.free_ids.pop() {

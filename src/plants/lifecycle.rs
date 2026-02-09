@@ -2,6 +2,9 @@ use bevy::prelude::*;
 use crate::plant_component::{Cell, PlantGrid, PlantManager};
 use crate::debug::log;
 use std::collections::HashSet;
+use bevy_prng::ChaCha8Rng;
+use bevy_rand::prelude::*;
+
 
 pub fn scatter_seeds_on_death(
     mut manager: ResMut<PlantManager>, 
@@ -44,7 +47,8 @@ pub fn scatter_seeds_on_death(
 
 pub fn manage_seeds(
     mut grid: Single<&mut PlantGrid>,
-    mut manager: ResMut<PlantManager>
+    mut manager: ResMut<PlantManager>,
+    mut global_rng: Single<&mut ChaCha8Rng, With<GlobalRng>>
 ) {
     let mut seeds = Vec::new();
     for (i, cell) in grid.cells.iter().enumerate() {
@@ -77,11 +81,12 @@ pub fn manage_seeds(
                     let coords = PlantGrid::get_xyz(*source_idx); 
                     if let Some(parent) = manager.get_plant(info.0) {
                         let mut genome = parent.genome.clone();
-                        genome.mutate(); 
+                        genome.mutate(&mut global_rng); 
 
                         let new_plant_id = manager.register_plant(
                             genome, 
-                            (coords.0 as usize, coords.1 as usize, coords.2 as usize)
+                            (coords.0 as usize, coords.1 as usize, coords.2 as usize),
+                            &mut global_rng
                         );
 
                         grid.cells[*source_idx].cell_type = 3; 
