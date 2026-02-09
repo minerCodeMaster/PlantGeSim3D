@@ -47,11 +47,9 @@ pub fn manage_seeds(
     mut manager: ResMut<PlantManager>
 ) {
     let mut seeds = Vec::new();
-    // Scan for seeds (Type 4)
     for (i, cell) in grid.cells.iter().enumerate() {
         if cell.cell_type == 4 {
             let xyz = PlantGrid::get_xyz(i);
-            // Look one cell down
             let next_idx = PlantGrid::get_index(xyz.0, xyz.1 - 1, xyz.2);
             let info = (cell.plant_id, cell.energy);
             seeds.push((next_idx, info, i));
@@ -62,7 +60,6 @@ pub fn manage_seeds(
         let mut deleted_plants = Vec::new();
         
         for (target_idx, info, source_idx) in &seeds {
-            // Safety check bounds
             if *target_idx >= grid.cells.len() { continue; }
 
             match grid.cells[*target_idx].cell_type {
@@ -72,22 +69,26 @@ pub fn manage_seeds(
                     grid.cells[*target_idx].energy = info.1;
                     grid.cells[*source_idx] = Cell::default();
                 }
+                1 => { // Restored your Stem collision logic
+                    grid.cells[*source_idx] = Cell::default();
+                    deleted_plants.push(info.0);
+                }
                 2 => { // Dirt -> Plant Logic (Sprout)
-                    let coords = PlantGrid::get_xyz(*source_idx); // Sprout at the position ABOVE dirt
+                    let coords = PlantGrid::get_xyz(*source_idx); 
                     if let Some(parent) = manager.get_plant(info.0) {
                         let mut genome = parent.genome.clone();
-                        genome.mutate(); // Evolve
+                        genome.mutate(); 
 
                         let new_plant_id = manager.register_plant(
                             genome, 
                             (coords.0 as usize, coords.1 as usize, coords.2 as usize)
                         );
 
-                        grid.cells[*source_idx].cell_type = 3; // Become Root/Bud
+                        grid.cells[*source_idx].cell_type = 3; 
                         grid.cells[*source_idx].cell_id = 1;
                         grid.cells[*source_idx].plant_id = new_plant_id;
                     }
-                    deleted_plants.push(info.0); // Remove the "seed" plant reference
+                    deleted_plants.push(info.0); 
                 }
                 _ => { // Hit something else -> Die
                     grid.cells[*source_idx] = Cell::default();
@@ -96,12 +97,20 @@ pub fn manage_seeds(
             }
         }
 
-        // Cleanup dead seed IDs
+        // --- RESTORED EXACT DELETION LOGIC ---
+        // This ensures the parent plant is ONLY killed if this is 
+        // the absolute last seed belonging to that parent currently falling.
         for id in deleted_plants {
-             // Logic to ensure we don't double kill if multiple seeds hit at once
-             // (Simplified from your original logic)
-            manager.kill_plant(id);
-            log("Seed processed/Killed");
+            let mut count = 0;
+            for (_, (info_id, _), _) in &seeds {
+                if *info_id == id {
+                    count += 1;
+                }
+            }
+            if count == 1 {
+                manager.kill_plant(id);
+                crate::debug::log("Killed plant");
+            }
         }
         grid.is_dirty = true;
     }
