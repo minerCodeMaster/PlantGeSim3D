@@ -5,7 +5,6 @@ use std::collections::HashSet;
 use bevy_prng::ChaCha8Rng;
 use bevy_rand::prelude::*;
 
-
 pub fn scatter_seeds_on_death(
     mut manager: ResMut<PlantManager>, 
     mut grid: Single<&mut PlantGrid>

@@ -88,7 +88,7 @@ fn spawn_fps_text(mut commands: Commands) {
         (
             Text::new("Seed: 0"),
             TextFont {
-                font_size: 24.0,
+                font_size: 16.0,
                 ..default()
             },
             TextColor(Color::srgb(1.0, 1.0, 1.0)),
