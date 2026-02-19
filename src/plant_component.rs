@@ -5,6 +5,7 @@ use bevy_prng::ChaCha8Rng;
 use bevy_rand::traits::ForkableRng;
 use block_mesh::{MergeVoxel, Voxel, VoxelVisibility};
 use ndshape::ConstShape3u32;
+use rand::Rng;
 use rand_core::RngCore;
 
 // Constants for grid size
@@ -60,7 +61,6 @@ pub struct Cell {
 // The immutable rules/genes for the plant
 #[derive(Resource, Clone)]
 pub struct Genome {
-    pub growth_rate: f32,
     pub max_height: u32,
     pub color_trait: [f32; 4],
     pub instructions: InstructionsVec,
@@ -76,6 +76,19 @@ impl Genome {
         self.color_trait[0] = (self.color_trait[0] + r1).clamp(0.0, 1.0);
         self.color_trait[1] = (self.color_trait[1] + r2).clamp(0.0, 1.0);
         self.color_trait[2] = (self.color_trait[2] + r3).clamp(0.0, 1.0);
+
+        // Instruction mutation
+        for i in 0..self.instructions.0.len() {
+            if rng.random_range(1..50) > 47 {
+                match rng.random_range(1..5) {
+                    1 => self.instructions.0[i].left = if rng.random() { rng.random_range(1..20) } else { 0 },
+                    2 => self.instructions.0[i].right = if rng.random() { rng.random_range(1..20) } else { 0 },
+                    3 => self.instructions.0[i].forward = if rng.random() { rng.random_range(1..20) } else { 0 },
+                    4 => self.instructions.0[i].back = if rng.random() { rng.random_range(1..20) } else { 0 },
+                    _ => self.instructions.0[i].up = if rng.random() { rng.random_range(1..20) } else { 0 },
+                }
+            }
+        }
 
         // Max height mutation (Fixed logic)
         if (rng.next_u32() % 10) < 2 {            

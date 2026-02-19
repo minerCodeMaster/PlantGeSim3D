@@ -33,7 +33,6 @@ pub fn seed_plant(
                     255.0,];
 
                 let genome = Genome { 
-                    growth_rate: (global_rng.random_range(0.2..1.0)), 
                     max_height: global_rng.random_range(20..30), 
                     color_trait: random_color, 
                     instructions: create_genome(&mut *global_rng) 

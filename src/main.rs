@@ -3,6 +3,7 @@ use std::env;
 use bevy::{prelude::*, window::WindowResolution};
 use bevy_prng::ChaCha8Rng;
 use bevy_rand::prelude::*;
+use rand::TryRngCore;
 use rand_core::SeedableRng;
 
 mod camera; // Tell Rust this file exists
@@ -61,6 +62,7 @@ fn main() {
     .add_plugins((DebugUIPlugin, UpdateMeshPlugin, SetupFieldPlugin, ScreenStatePlugin, SetWindowModPlugin, CameraControlPlugin, PauseLogicPlugin, SeedPlantPlugin, PickerPlugin, SunlightSimulationPlugin, GlobalTicker)) // <--- Logic injected here
     .add_plugins(EntropyPlugin::<ChaCha8Rng>::with_seed([0; 32]))
     .add_systems(Update, apply_manual_seed)
+    .add_systems(Startup, random_seed)
     .init_state::<PausedState>()
     .init_state::<ScreenState>()
     .run();
@@ -80,4 +82,17 @@ pub fn apply_manual_seed(
         
         seed_res.just_updated = false;
     }
+}
+
+fn random_seed(mut seed_res: ResMut<WorldSeed>) {
+    let mut rng = rand::rng();
+    let mut seed = [0u8; 32];
+
+    // Check if the operation succeeded, then use the 'seed' variable directly
+    if rng.try_fill_bytes(&mut seed).is_ok() {
+        seed_res.value = seed; 
+    }
+    
+    seed_res.just_updated = true;
+    println!("🌱 Random Seed: {:?} 🌱", seed);
 }
