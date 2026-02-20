@@ -2,7 +2,7 @@ use std::collections::HashMap;
 
 use bevy::{asset::RenderAssetUsages, mesh::{Indices, PrimitiveTopology}, prelude::*, tasks::{AsyncComputeTaskPool, Task}};
 use futures_lite::future;
-use crate::plant_component::{Cell, GRID_X, GRID_Y, GRID_Z, PlantGrid, PlantManager};
+use crate::{InspectedGenome, SimState, plant_component::{Cell, GRID_X, GRID_Y, GRID_Z, InspectorGrid, PlantGrid, PlantManager}};
 use block_mesh::{RIGHT_HANDED_Y_UP_CONFIG, greedy_quads};
 use ndshape::ConstShape;
 
@@ -19,7 +19,8 @@ impl Plugin for UpdateMeshPlugin {
         app.add_systems(Update, (
                 schedule_mesh_task,
                 apply_mesh_task
-            ));
+            ))
+        .add_systems(Update, mesh_inspector_grid.run_if(in_state(SimState::InspectMode)));
     }
 }
 
@@ -152,117 +153,103 @@ fn apply_mesh_task(
     }
 }
 
-// fn update_plant_mesh(
-//     mut commands: Commands,
-//     mut meshes: ResMut<Assets<Mesh>>,
-//     mut query: Query<(Entity, &mut PlantGrid, Option<&Mesh3d>)>,
-//     manager: Res<PlantManager>,
-// ) {
-//     for (entity, mut grid, mesh_handle) in query.iter_mut() {
-//         if !grid.is_dirty { continue; }
+use crate::plant_component::{InsMeshShape, INS_X, INS_Y, INS_Z};
+
+pub fn mesh_inspector_grid(
+    mut commands: Commands,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut query: Query<(Entity, &mut InspectorGrid, Option<&Mesh3d>)>,
+    genome_to_test: Option<Res<InspectedGenome>>,
+) {
+    let Some(genome) = genome_to_test else { return };
+    for (entity, mut grid, mesh_handle) in query.iter_mut() {
+        if !grid.is_dirty { continue; }
+        grid.is_dirty = false;
         
-//         // 1. Prepare a Padded Buffer
-//         // block_mesh needs 1 layer of empty voxels around the data to generate edge faces.
-//         let mut padded_voxels = vec![Cell::default(); MeshShape::SIZE as usize];
+        // 1. Prepare a Padded Buffer for block_mesh (34x34x34)
+        let mut padded_voxels = vec![Cell::default(); InsMeshShape::SIZE as usize];
 
-//         // 2. Copy Sim Data into Padded Buffer
-//         // We iterate our Sim Grid and place it into the center of the Padded Grid.
-//         for x in 0..GRID_X {
-//             for y in 31..GRID_Y { // <--- Optimization: Start at 31
-//                 for z in 0..GRID_Z {
-//                     let idx = PlantGrid::get_index(x, y, z);
-                    
-//                     // Offset by +1 to center it in the padding
-//                     let padded_idx = MeshShape::linearize([x as u32 + 1, y as u32 + 1, z as u32 + 1]);
-                    
-//                     // Direct copy
-//                     padded_voxels[padded_idx as usize] = grid.cells[idx];
-//                 }
-//             }
-//         }
-//         // 3. Generate the Mesh (Greedy Quads)
-//         let mut buffer = block_mesh::GreedyQuadsBuffer::new(padded_voxels.len());
-//         greedy_quads(
-//             &padded_voxels,
-//             &MeshShape {},
-//             [0; 3],
-//         [P_X - 1, P_Y - 1, P_Z - 1],
-//             &RIGHT_HANDED_Y_UP_CONFIG.faces, // <--- Pass the faces array, not the struct
-//             &mut buffer,
-//         );
+        // 2. Copy Sim Data into Padded Buffer
+        for z in 0..INS_Z {
+            for y in 0..INS_Y { 
+                for x in 0..INS_X {
+                    let idx = InspectorGrid::get_index(x, y, z);
+                    let padded_idx = InsMeshShape::linearize([x as u32 + 1, y as u32 + 1, z as u32 + 1]);
+                    padded_voxels[padded_idx as usize] = grid.cells[idx];
+                }
+            }
+        }
 
-//         // 4. Convert Quads to Bevy Mesh Attributes
-//         let num_quads = buffer.quads.num_quads();
-//         if num_quads == 0 {
-//             continue;
-//         }
+        // 3. Generate the Mesh (Greedy Quads)
+        let mut buffer = block_mesh::GreedyQuadsBuffer::new(padded_voxels.len());
+        greedy_quads(
+            &padded_voxels,
+            &InsMeshShape {},
+            [0; 3],
+            [INS_X as u32 + 1, INS_Y as u32 + 1, INS_Z as u32 + 1],
+            &RIGHT_HANDED_Y_UP_CONFIG.faces,
+            &mut buffer,
+        );
 
-//         let num_indices = num_quads * 6;
-//         let num_vertices = num_quads * 4;
-        
-//         let mut indices = Vec::with_capacity(num_indices);
-//         let mut positions = Vec::with_capacity(num_vertices);
-//         let mut normals = Vec::with_capacity(num_vertices);
-//         let mut colors: Vec<[f32; 4]> = Vec::with_capacity(num_quads * 4);
+        let num_quads = buffer.quads.num_quads();
+        if num_quads == 0 { continue; }
 
-//         // Iterate over the groups (one group per face direction)
-//         for (group_id, face_quads) in buffer.quads.groups.into_iter().enumerate() {
-    
-//             // 2. Get the face metadata (normals, indices pattern) for this specific direction
-//             let face = &RIGHT_HANDED_Y_UP_CONFIG.faces[group_id];
+        let mut indices = Vec::with_capacity(num_quads * 6);
+        let mut positions = Vec::with_capacity(num_quads * 4);
+        let mut normals = Vec::with_capacity(num_quads * 4);
+        let mut colors: Vec<[f32; 4]> = Vec::with_capacity(num_quads * 4);
 
-//             // 3. Iterate over the actual quads in this group
-//             for quad in face_quads {
-//                 let voxel_index = MeshShape::linearize(quad.minimum) as usize;
-//                 let cell = &padded_voxels[voxel_index];
+        // 4. Convert Quads to Bevy Mesh Attributes
+        for (group_id, face_quads) in buffer.quads.groups.into_iter().enumerate() {
+            let face = &RIGHT_HANDED_Y_UP_CONFIG.faces[group_id];
 
-//                 let voxel_color = match cell.cell_type {
-//                     2 => [0.28, 0.20, 0.14, 1.0], // Constant Ground Color
-//                     1 => {
-//                         // Look up the genome color!
-//                         if let Some(plant) = manager.get_plant(cell.plant_id) {
-//                             plant.genome.color_trait
-//                         } else {
-//                             [1.0, 0.0, 1.0, 1.0] // Error Magenta (Plant ID not found)
-//                         }
-//                     },
-//                     3 => [1.0, 1.0, 1.0, 1.0], // Constant Plant Color
-//                     _ => [1.0, 1.0, 1.0, 0.0], // Invisible/Air
-//                 };
+            for quad in face_quads {
+                let voxel_index = InsMeshShape::linearize(quad.minimum) as usize;
+                let cell = &padded_voxels[voxel_index];
+
+                // Determine color
+                let voxel_color = match cell.cell_type {
+                    2 => [0.28, 0.20, 0.14, 1.0], // Ground
+                    1 => genome.0.color_trait, // Use the extracted genome color!
+                    3 => [1.0, 0.8, 0.95, 1.0], // Bud/Sprout
+                    _ => [1.0, 1.0, 1.0, 0.0], // Air
+                };
                 
-//                 indices.extend_from_slice(&face.quad_mesh_indices(positions.len() as u32));
-//                 positions.extend_from_slice(&face.quad_mesh_positions(&quad, 1.0));
-//                 normals.extend_from_slice(&face.quad_mesh_normals());
+                indices.extend_from_slice(&face.quad_mesh_indices(positions.len() as u32));
+                positions.extend_from_slice(&face.quad_mesh_positions(&quad, 1.0));
+                normals.extend_from_slice(&face.quad_mesh_normals());
 
-//                 for _ in 0..4 {
-//                     colors.push(voxel_color);
-//                 }
-//             }
-//         }
+                for _ in 0..4 {
+                    colors.push(voxel_color);
+                }
+            }
+        }
 
-//         let shift_x = (GRID_X as f32 / 2.0) + 1.0; 
-//         let shift_y = (GRID_Y as f32 / 2.0) + 1.0;
-//         let shift_z = (GRID_Z as f32 / 2.0) + 1.0;
+        // 5. Center the Mesh around its origin
+        let shift_x = (INS_X as f32 / 2.0) + 1.0; 
+        let shift_y = 1.0; // Don't shift Y so the bottom sits flush on the transform
+        let shift_z = (INS_Z as f32 / 2.0) + 1.0;
 
-//         for p in positions.iter_mut() {
-//             p[0] -= shift_x;
-//             p[1] -= shift_y;
-//             p[2] -= shift_z;
-//         }
+        for p in positions.iter_mut() {
+            p[0] -= shift_x;
+            p[1] -= shift_y;
+            p[2] -= shift_z;
+        }
 
-//         let mut mesh = Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default());
-//         mesh.insert_attribute(Mesh::ATTRIBUTE_POSITION, positions);
-//         mesh.insert_attribute(Mesh::ATTRIBUTE_NORMAL, normals);
-//         mesh.insert_attribute(Mesh::ATTRIBUTE_COLOR, colors);
-//         mesh.insert_indices(Indices::U32(indices));
+        // 6. Build the actual Bevy Mesh
+        let mut mesh = Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default());
+        mesh.insert_attribute(Mesh::ATTRIBUTE_POSITION, positions);
+        mesh.insert_attribute(Mesh::ATTRIBUTE_NORMAL, normals);
+        mesh.insert_attribute(Mesh::ATTRIBUTE_COLOR, colors);
+        mesh.insert_indices(Indices::U32(indices));
 
-//         // If mesh handle exists, update it. If not, spawn new.
-//         if let Some(handle) = mesh_handle {
-//             let _ = meshes.get_mut(handle).map(|m| *m = mesh);
-//         } else {
-//             commands.entity(entity).insert(Mesh3d(meshes.add(mesh)));
-//         }
-
-//         grid.is_dirty = false;
-//     }
-// }
+        // 7. Apply to Entity
+        if let Some(handle) = mesh_handle {
+            if let Some(m) = meshes.get_mut(handle) {
+                *m = mesh;
+            }
+        } else {
+            commands.entity(entity).insert(Mesh3d(meshes.add(mesh)));
+        }
+    }
+}

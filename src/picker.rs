@@ -1,11 +1,11 @@
 use bevy::prelude::*;
-use crate::plant_component::{GRID_X, GRID_Y, GRID_Z, PlantGrid, PlantManager};
+use crate::{InspectedGenome, SimState, plant_component::{GRID_X, GRID_Y, GRID_Z, PlantGrid, PlantManager}};
 
 pub struct PickerPlugin;
 
 impl Plugin for PickerPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Update, debug_picker).add_systems(Startup, setup_ui).init_resource::<PickerState>();
+        app.add_systems(Update, (debug_picker, handle_isolate_click)).add_systems(Startup, setup_ui).init_resource::<PickerState>();
     }
 }
 
@@ -133,5 +133,41 @@ fn debug_picker(
 
     if !hit_found {
         text.0 = "Hover over a cell...".to_string();
+    }
+}
+
+use bevy::input::ButtonInput;
+
+pub fn handle_isolate_click(
+    mouse_input: Res<ButtonInput<MouseButton>>,
+    picker_state: Res<PickerState>,
+    grid_query: Query<&PlantGrid>,
+    manager: Res<PlantManager>,
+    mut next_state: ResMut<NextState<SimState>>,
+    state: Res<State<SimState>>,
+    mut commands: Commands,
+) {
+    // Only run in the main simulation
+    if *state.get() != SimState::MainSim { return; }
+
+    // Check for click
+    if mouse_input.just_pressed(MouseButton::Right) {
+        if let Some(coord) = picker_state.hovered_coordinate {
+            info!("Hovered at: [{}, {}, {}]", coord.x, coord.y, coord.z);
+            let Ok(grid) = grid_query.single() else { return };
+            
+            // Get the exact cell the picker is hovering over
+            let idx = PlantGrid::get_index(coord.x as usize, coord.y as usize, coord.z as usize);
+            let cell = &grid.cells[idx];
+
+            // If it belongs to a plant, isolate it
+            if cell.cell_type == 1 || cell.cell_type == 3 {
+                if let Some(plant) = manager.get_plant(cell.plant_id) {
+                    info!("Isolating plant: {}", plant.id);
+                    commands.insert_resource(InspectedGenome(plant.genome.clone()));
+                    next_state.set(SimState::InspectMode);
+                }
+            }
+        }
     }
 }

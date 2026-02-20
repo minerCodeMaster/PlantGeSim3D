@@ -17,6 +17,71 @@ const GRID_Y_32: u32 = GRID_Y as u32;
 const GRID_Z_32: u32 = GRID_Z as u32;
 const TOTAL_CELLS: usize = GRID_X * GRID_Y * GRID_Z;
 
+// constants for inspect grid
+pub const INS_X: usize = 32;
+pub const INS_Y: usize = 32;
+pub const INS_Z: usize = 32;
+const INS_X_32: u32 = INS_X as u32;
+const INS_Y_32: u32 = INS_Y as u32;
+const INS_Z_32: u32 = INS_Z as u32;
+const INS_TOTAL_CELLS: usize = INS_X * INS_Y * INS_Z;
+
+// shape logic for inspect grid
+pub type InsSimShape = ConstShape3u32<INS_X_32, INS_Y_32, INS_Z_32>;
+pub type InsMeshShape = ConstShape3u32<{INS_X_32 + 2}, {INS_Y_32 + 2}, {INS_Z_32 + 2}>;
+
+// inspect grid logic
+#[derive(Component)]
+pub struct InspectorGrid {
+    pub cells: Vec<Cell>,
+    pub is_dirty: bool,
+}
+
+impl Default for InspectorGrid {
+    fn default() -> Self {
+        Self {
+            cells: vec![Cell::default(); INS_TOTAL_CELLS],
+            is_dirty: true,
+        }
+    }
+}
+
+impl InspectorGrid {
+    #[inline(always)]
+    pub fn get_index(x: usize, y: usize, z: usize) -> usize {
+        x + (y * INS_X) + (z * INS_X * INS_Y)
+    }
+
+    #[inline(always)]
+    pub fn get_xyz(index: usize) -> (usize, usize, usize) {
+        let x = index % INS_X;
+        let y = (index / INS_X) % INS_Y;
+        let z = index / (INS_X * INS_Y);
+        (x, y, z)
+    }
+}
+
+// inspector plant manager
+
+#[derive(Resource, Default)]
+pub struct InspectorManager {
+    pub active_plant: Option<PlantData>,
+}
+
+impl InspectorManager {
+    pub fn spawn_test_plant(&mut self, genome: Genome, rng: &mut ChaCha8Rng) {
+        self.active_plant = Some(PlantData {
+            id: 1, // Always 1
+            genome,
+            total_energy: 10.0,
+            age: 0.0,
+            root_pos: (INS_X / 2, 0, INS_Z / 2), // Center of the 32x32x32 grid
+            alive: true,
+            rng: rng.fork_rng(),
+        });
+    }
+}
+
 pub type SimShape = ConstShape3u32<GRID_X_32, GRID_Y_32, GRID_Z_32>;
 
 // The shape logic for Meshing (Inner Grid + 2 for padding)
