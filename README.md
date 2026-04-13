@@ -1,3 +1,9 @@
+# PlantGeSim3D
+This project is a result of my school work focused on creation of a plant growth simulation and genome inheritance/mutation. I may or may not add more to this project in the future. You are completely fine doing whatever you want with the code. Decent portion of the code was written by AI over the course of a year counting in the previous versions of the code that didn't make it into this version. The code shoulůd be checked and refined before any proper distribution.
+
+## Compatibility
+You should be able to run the project basically anywhere using trunk or wasm in general.
+
 MIT License
 
 Copyright (c) 2026 Lukáš Batók.
