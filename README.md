@@ -4,6 +4,7 @@ This project is a result of my school work focused on creation of a plant growth
 ## Compatibility
 You should be able to run the project basically anywhere using trunk or wasm in general.
 
+## License (also @LICENSE.md)
 MIT License
 
 Copyright (c) 2026 Lukáš Batók.
