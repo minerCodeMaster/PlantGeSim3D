@@ -1,6 +1,6 @@
 use bevy::{prelude::*};
 
-use crate::plant_component::{GRID_X, GRID_Y, GRID_Z, PlantGrid, PlantManager};
+use crate::plant_component::{GRID_X, GRID_Z, PlantGrid, PlantManager};
 
 pub struct SetupFieldPlugin;
 
@@ -9,7 +9,6 @@ impl Plugin for SetupFieldPlugin {
         app.add_systems(Startup, (setup_3d_field, setup_ground).chain()).init_resource::<PlantManager>();
     }
 }
-
 
 #[derive(Debug, Component, Deref, DerefMut)]
 struct CameraSensitivity(Vec2);

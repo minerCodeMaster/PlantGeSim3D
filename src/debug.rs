@@ -4,7 +4,8 @@ use bevy::diagnostic::{DiagnosticsStore, FrameTimeDiagnosticsPlugin};
 use bevy::{prelude::*};
 use color_print::cprintln;
 
-use crate::{LaunchArgs, WorldSeed};
+use crate::global_tickrate::{Ticker};
+use crate::{LaunchArgs, SimState, WorldSeed};
 
 pub struct DebugUIPlugin;
 
@@ -42,7 +43,7 @@ impl Plugin for DebugUIPlugin {
         .add_systems(Startup, (spawn_fps_text, apply_launch_args))
         .add_systems(OnEnter(DebugState::Enabled), show_debug_ui)
         .add_systems(OnExit(DebugState::Enabled), hide_debug_ui)
-        .add_systems(Update, (detect_fps_extremes, update_fps_text, update_seed_text).run_if(in_state(DebugState::Enabled)))
+        .add_systems(Update, (detect_fps_extremes, update_fps_text, update_seed_text, update_states_text, update_tick_text).run_if(in_state(DebugState::Enabled)))
         .add_systems(Update, toggle_overlay_system);
     }
 }
@@ -65,6 +66,12 @@ struct FpsText;
 
 #[derive(Component)]
 struct SeedText;
+
+#[derive(Component)]
+struct StatesText;
+
+#[derive(Component)]
+struct TickText;
 
 fn spawn_fps_text(mut commands: Commands) {
     commands.spawn((
@@ -100,6 +107,44 @@ fn spawn_fps_text(mut commands: Commands) {
             },
             // Ensure it sits on top of everything
             SeedText,
+            Visibility::Hidden
+        )
+    );
+    commands.spawn(
+        (
+            Text::new("States: 0"),
+            TextFont {
+                font_size: 16.0,
+                ..default()
+            },
+            TextColor(Color::srgb(1.0, 1.0, 1.0)),
+            Node {
+                position_type: PositionType::Absolute,
+                right: Val::Px(10.0), // Your custom position here
+                top: Val::Px(200.0),
+                ..default()
+            },
+            // Ensure it sits on top of everything
+            StatesText,
+            Visibility::Hidden
+        )
+    );
+    commands.spawn(
+        (
+            Text::new("Tick: 0"),
+            TextFont {
+                font_size: 16.0,
+                ..default()
+            },
+            TextColor(Color::srgb(1.0, 1.0, 1.0)),
+            Node {
+                position_type: PositionType::Absolute,
+                right: Val::Px(10.0), // Your custom position here
+                bottom: Val::Px(40.0),
+                ..default()
+            },
+            // Ensure it sits on top of everything
+            TickText,
             Visibility::Hidden
         )
     );
@@ -175,14 +220,33 @@ fn toggle_overlay_system(
     }
 }
 
-fn show_debug_ui(mut query: Query<&mut Visibility, Or<(With<FpsText>, With<SeedText>)>>) {
+fn update_states_text(
+    sim_state: Res<State<SimState>>,
+    paused_state: Res<State<DebugState>>,
+    mut query: Query<&mut Text, With<StatesText>>,
+) {
+    for mut text in &mut query {
+        text.0 = format!("Sim state: {sim_state:?}\nPaused state: {paused_state:?}");
+    }
+}
+
+fn update_tick_text(
+    tick: Res<Ticker>,
+    mut query: Query<&mut Text, With<TickText>>,
+) {
+    for mut text in &mut query {
+        text.0 = format!("Tick: {}", tick.step);
+    }
+}
+
+fn show_debug_ui(mut query: Query<&mut Visibility, Or<(With<FpsText>, With<SeedText>, With<StatesText>, With<TickText>)>>) {
     for mut vis in &mut query {
         *vis = Visibility::Visible;
     }
     IS_DEBUG_MODE.store(true, Ordering::Relaxed);
 }
 
-fn hide_debug_ui(mut query: Query<&mut Visibility, Or<(With<FpsText>, With<SeedText>)>>) {
+fn hide_debug_ui(mut query: Query<&mut Visibility, Or<(With<FpsText>, With<SeedText>, With<StatesText>, With<TickText>)>>) {
     for mut vis in &mut query {
         *vis = Visibility::Hidden;
     }

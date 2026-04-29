@@ -5,7 +5,7 @@ pub struct PickerPlugin;
 
 impl Plugin for PickerPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Update, (debug_picker, handle_isolate_click)).add_systems(Startup, setup_ui).init_resource::<PickerState>();
+        app.add_systems(Update, (debug_picker, handle_isolate_click).run_if(in_state(SimState::MainSim))).add_systems(Startup, setup_ui).init_resource::<PickerState>();
     }
 }
 
@@ -80,8 +80,8 @@ fn debug_picker(
                 picker_state.hovered_coordinate = Some(IVec3::new(gx, gy, gz));
                 // 1. Update Text
                 text.0 = format!(
-                    "Loc: [{}, {}, {}]\nType: {}\nWater: {:.2}\nEnergy: {:.2}\nAge: {}\nPlant info:\n    ID: {}\n    Color: {}, {}, {}\n    Age: {}/{}\n    Total energy: {}", 
-                    gx, gy, gz, cell.cell_type, cell.water, cell.energy, cell.age, plant.id, (plant.genome.color_trait[0] * 255.0).round(), (plant.genome.color_trait[1] * 255.0).round(), (plant.genome.color_trait[2] * 255.0).round(), plant.age, plant.genome.max_height, plant.total_energy
+                    "Loc: [{}, {}, {}]\nType: {}\nWater: {:.2}\nEnergy: {:.2}\nAge: {}\nPlant info:\n    ID: {}\n    Color: {}, {}, {}\n    Age: {}/{}\n    Total energy: {}\n    Cell genome id: {}", 
+                    gx, gy, gz, cell.cell_type, cell.water, cell.energy, cell.age, plant.id, (plant.genome.color_trait[0] * 255.0).round(), (plant.genome.color_trait[1] * 255.0).round(), (plant.genome.color_trait[2] * 255.0).round(), plant.age, plant.genome.max_height, plant.total_energy, cell.cell_id
                 );
 
                 // 2. DRAW DEBUG GIZMO (The Red Box)

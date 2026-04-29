@@ -1,6 +1,5 @@
 use bevy::prelude::*;
 use crate::plant_component::{Cell, PlantGrid, PlantManager};
-use crate::debug::log;
 use std::collections::HashSet;
 use bevy_prng::ChaCha8Rng;
 use bevy_rand::prelude::*;

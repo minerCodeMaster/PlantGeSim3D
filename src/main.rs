@@ -5,6 +5,7 @@ use bevy_prng::ChaCha8Rng;
 use bevy_rand::prelude::*;
 use rand::TryRngCore;
 use rand_core::SeedableRng;
+use sha2::{Sha256, Digest};
 
 mod camera; // Tell Rust this file exists
 mod setup;
@@ -24,7 +25,7 @@ use crate::{camera::CameraControlPlugin, debug::DebugUIPlugin, global_tickrate::
 #[derive(Resource, Debug, Default)]
 pub struct LaunchArgs {
     pub debug_mode: bool,
-    pub fullscreen: bool
+    pub fullscreen: bool,
 }
 
 #[derive(Resource, Default, Reflect)]
@@ -63,11 +64,42 @@ fn main() {
     // Check if "--fullscreen" is present
     let is_fullscreen = args.contains(&"--fullscreen".to_string());
 
-    println!("Launch Args: {:?}", args);
+    // 🌐 WEB VERSION: Grabs the seed string from the URL
+    #[cfg(target_arch = "wasm32")]
+    fn get_manual_seed() -> Option<String> {
+        let window = web_sys::window()?;
+        let search = window.location().search().ok()?;
+        
+        let query = search.trim_start_matches('?');
+        for pair in query.split('&') {
+            let mut parts = pair.split('=');
+            if let (Some(key), Some(value)) = (parts.next(), parts.next()) {
+                if key == "seed" {
+                    web_sys::console::log_1(&format!("Seed String: {}", value).into());
+                    return Some(value.to_string()); // Return as String!
+                }
+            }
+        }
+        None
+    }
+
+    // 💻 DESKTOP VERSION: Grabs the seed string from the CLI
+    #[cfg(not(target_arch = "wasm32"))]
+    fn get_manual_seed() -> Option<String> {
+        let args: Vec<String> = std::env::args().collect();
+        args.iter()
+            .find(|arg| arg.starts_with("--seed="))
+            .and_then(|arg| arg.split('=').nth(1))
+            .map(|s| s.to_string()) // Return as String!
+    }
+
+    let manual_seed_opt = get_manual_seed();
 
     std::panic::set_hook(Box::new(console_error_panic_hook::hook));
     
-    App::new()
+    let mut app = App::new();
+
+    app
     .add_plugins(DefaultPlugins.set(WindowPlugin {
         primary_window: Some(Window {
             fit_canvas_to_parent: true,
@@ -80,18 +112,46 @@ fn main() {
     .insert_resource(WorldSeed { value: [0; 32], just_updated: false })
     .init_resource::<InspectorManager>()
     .add_plugins((DebugUIPlugin, UpdateMeshPlugin, SetupFieldPlugin, ScreenStatePlugin, SetWindowModPlugin, CameraControlPlugin, PauseLogicPlugin, SeedPlantPlugin, PickerPlugin, SunlightSimulationPlugin, GlobalTicker)) // <--- Logic injected here
-    .add_plugins(EntropyPlugin::<ChaCha8Rng>::with_seed([0; 32]))
+    // .add_plugins(EntropyPlugin::<ChaCha8Rng>::with_seed([0; 32]))
     .add_systems(Update, apply_manual_seed)
     .add_systems(Update, inspector_simulation_step.run_if(in_state(SimState::InspectMode)).run_if(on_timer(Duration::from_secs_f32(0.2))))
-    .add_systems(Startup, random_seed)
+    // .add_systems(Startup, random_seed)
     .add_systems(Startup, setup_inspector_grid)
     .add_systems(OnEnter(SimState::InspectMode), enter_inspect_mode)
     .add_systems(OnExit(SimState::InspectMode), exit_inspect_mode)
     .add_systems(Update, handle_inspector_input.run_if(in_state(SimState::InspectMode)))
     .init_state::<PausedState>()
     .init_state::<ScreenState>()
-    .init_state::<SimState>()
-    .run();
+    .init_state::<SimState>();
+
+    if let Some(seed_string) = manual_seed_opt {
+        // 1. Create a new SHA-256 hasher
+        let mut hasher = Sha256::new();
+        
+        // 2. Feed the string bytes into the hasher
+        hasher.update(seed_string.as_bytes());
+        
+        // 3. Extract the 32-byte result!
+        let result = hasher.finalize();
+        
+        let mut initial_seed = [0u8; 32];
+        initial_seed.copy_from_slice(&result); // Exactly 32 bytes
+        
+        println!("🌱 Main: Using Alphanumeric Seed -> \"{}\" 🌱", seed_string);
+        // println!("Hash output: {:?}", initial_seed); // Uncomment to see the raw bytes
+        
+        app.insert_resource(WorldSeed { value: initial_seed, just_updated: true })
+           .add_plugins(EntropyPlugin::<ChaCha8Rng>::with_seed(initial_seed));
+    } else {
+        println!("🌱 Main: No manual seed provided, falling back to random_seed system 🌱");
+        
+        // Add dummy values, and append your original random_seed system to overwrite them
+        app.insert_resource(WorldSeed { value: [0; 32], just_updated: false })
+           .add_plugins(EntropyPlugin::<ChaCha8Rng>::with_seed([0; 32]))
+           .add_systems(Startup, random_seed); 
+    }
+
+    app.run();
 }
 
 pub fn apply_manual_seed(
@@ -251,7 +311,7 @@ pub fn setup_inspector_grid(
         InspectorGrid::default(),
         InspectorWorldTag,
         // Center it perfectly so the camera doesn't have to move
-        Transform::from_xyz(0.0, -20.0, 0.0),
+        Transform::from_xyz(0.0, -5.0, 0.0),
         Visibility::Hidden, 
         MeshMaterial3d(materials.add(StandardMaterial {
             unlit: false, // Ensure your sunlight hits it
@@ -266,8 +326,9 @@ pub fn enter_inspect_mode(
     mut main_world: Query<&mut Visibility, (With<PlantGrid>, Without<InspectorGrid>)>,
     // And "Find InspectorGrids that are definitely NOT PlantGrids"
     mut inspect_world: Query<&mut Visibility, (With<InspectorGrid>, Without<PlantGrid>)>,
+    mut next_state: ResMut<NextState<PausedState>>,
 ) {
-    if let Ok(mut vis) = main_world.single_mut() { *vis = Visibility::Hidden; }
+    if let Ok(mut vis) = main_world.single_mut() { *vis = Visibility::Hidden; next_state.set(PausedState::Paused); }
     if let Ok(mut vis) = inspect_world.single_mut() { *vis = Visibility::Visible; }
 }
 
@@ -275,8 +336,9 @@ pub fn enter_inspect_mode(
 pub fn exit_inspect_mode(
     mut main_world: Query<&mut Visibility, (With<PlantGrid>, Without<InspectorGrid>)>,
     mut inspect_world: Query<&mut Visibility, (With<InspectorGrid>, Without<PlantGrid>)>,
+    mut next_state: ResMut<NextState<PausedState>>
 ) {
-    if let Ok(mut vis) = main_world.single_mut() { *vis = Visibility::Visible; }
+    if let Ok(mut vis) = main_world.single_mut() { *vis = Visibility::Visible; next_state.set(PausedState::Running); }
     if let Ok(mut vis) = inspect_world.single_mut() { *vis = Visibility::Hidden; }
 }
 

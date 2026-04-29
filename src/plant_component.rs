@@ -27,7 +27,6 @@ const INS_Z_32: u32 = INS_Z as u32;
 const INS_TOTAL_CELLS: usize = INS_X * INS_Y * INS_Z;
 
 // shape logic for inspect grid
-pub type InsSimShape = ConstShape3u32<INS_X_32, INS_Y_32, INS_Z_32>;
 pub type InsMeshShape = ConstShape3u32<{INS_X_32 + 2}, {INS_Y_32 + 2}, {INS_Z_32 + 2}>;
 
 // inspect grid logic
