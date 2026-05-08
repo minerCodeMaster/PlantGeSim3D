@@ -16,6 +16,7 @@ bevy_rand = { version = "0.13", features = ["rand_chacha", "wyrand", "wasm_js"] 
 bevy_prng = { version = "0.13", features = ["rand_chacha", "wyrand"] }
 console_error_panic_hook = "0.1"
 sha2 = "0.10"
+vidi-charts = "0.1.2"
 
 # [target.'cfg(all(target_family = "wasm", any(target_os = "unknown", target_os = "none")))'.dependencies]
 # bevy_rand = { version = "0.13", features = ["wasm_js"] }

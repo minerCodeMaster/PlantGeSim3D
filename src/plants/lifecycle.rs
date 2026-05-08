@@ -1,12 +1,14 @@
 use bevy::prelude::*;
-use crate::plant_component::{Cell, PlantGrid, PlantManager};
+use crate::{global_tickrate::Ticker, plant_component::{Cell, PlantGrid, PlantManager}, VidiChart};
 use std::collections::HashSet;
 use bevy_prng::ChaCha8Rng;
 use bevy_rand::prelude::*;
 
 pub fn scatter_seeds_on_death(
     mut manager: ResMut<PlantManager>, 
-    mut grid: Single<&mut PlantGrid>
+    mut grid: Single<&mut PlantGrid>,
+    ticker: Res<Ticker>,
+    mut chart: Option<ResMut<VidiChart>>,
 ) {
     // 1. Identify dying plants
     let mut dying_plant_ids: HashSet<u32> = HashSet::new();
@@ -18,6 +20,15 @@ pub fn scatter_seeds_on_death(
                 if plant.age > plant.genome.max_height as f32 {
                     plant.alive = false;
                     dying_plant_ids.insert(plant.id);
+                    
+                    if let Some(chart) = chart.as_mut() {
+                        chart.death_count += 1;
+                        chart.total_age += plant.genome.max_height as f32;
+                        let avg = chart.total_age / chart.death_count as f32;
+                        let tick = ticker.step as f32;
+                        let _ = chart.dash.append_points_2d(0, 0, &[(tick, plant.genome.max_height as f32)]);
+                        let _ = chart.dash.append_points_2d(0, 1, &[(tick, avg)]);
+                    }
                 }
             }
         }

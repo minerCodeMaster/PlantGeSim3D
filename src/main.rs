@@ -1,4 +1,5 @@
-use std::{env, time::Duration};
+use std::{env, fs::{File, OpenOptions}, sync::{Mutex, OnceLock}, time::Duration};
+use std::io::Write;
 
 use bevy::{prelude::*, time::common_conditions::on_timer, window::WindowResolution};
 use bevy_prng::ChaCha8Rng;
@@ -6,6 +7,7 @@ use bevy_rand::prelude::*;
 use rand::TryRngCore;
 use rand_core::SeedableRng;
 use sha2::{Sha256, Digest};
+use vidi_charts::prelude::*;
 
 mod camera; // Tell Rust this file exists
 mod setup;
@@ -54,6 +56,13 @@ pub struct MainWorldTag;
 #[derive(Component)]
 pub struct InspectorWorldTag;
 
+#[derive(Resource)]
+pub struct VidiChart {
+    pub dash: WebDashboard,
+    pub total_age: f32,
+    pub death_count: u32,
+}
+
 fn main() {
 
     let args: Vec<String> = env::args().collect();
@@ -63,6 +72,16 @@ fn main() {
 
     // Check if "--fullscreen" is present
     let is_fullscreen = args.contains(&"--fullscreen".to_string());
+
+    // let mut file = OpenOptions::new()
+    //     .create(true)
+    //     .append(true) // Keeps existing data
+    //     .open("data_log.csv")
+    //     .expect("Could not open data_log.csv");
+
+    // let _ = writeln!(file, "Tick,Age");
+
+    // let _ = CSV_LOG_FILE.set(Mutex::new(file));
 
     // 🌐 WEB VERSION: Grabs the seed string from the URL
     #[cfg(target_arch = "wasm32")]
@@ -117,6 +136,7 @@ fn main() {
     .add_systems(Update, inspector_simulation_step.run_if(in_state(SimState::InspectMode)).run_if(on_timer(Duration::from_secs_f32(0.2))))
     // .add_systems(Startup, random_seed)
     .add_systems(Startup, setup_inspector_grid)
+    .add_systems(Startup, setup_vidi_charts)
     .add_systems(OnEnter(SimState::InspectMode), enter_inspect_mode)
     .add_systems(OnExit(SimState::InspectMode), exit_inspect_mode)
     .add_systems(Update, handle_inspector_input.run_if(in_state(SimState::InspectMode)))
@@ -141,14 +161,14 @@ fn main() {
         // println!("Hash output: {:?}", initial_seed); // Uncomment to see the raw bytes
         
         app.insert_resource(WorldSeed { value: initial_seed, just_updated: true })
-           .add_plugins(EntropyPlugin::<ChaCha8Rng>::with_seed(initial_seed));
+            .add_plugins(EntropyPlugin::<ChaCha8Rng>::with_seed(initial_seed));
     } else {
         println!("🌱 Main: No manual seed provided, falling back to random_seed system 🌱");
         
         // Add dummy values, and append your original random_seed system to overwrite them
         app.insert_resource(WorldSeed { value: [0; 32], just_updated: false })
-           .add_plugins(EntropyPlugin::<ChaCha8Rng>::with_seed([0; 32]))
-           .add_systems(Startup, random_seed); 
+            .add_plugins(EntropyPlugin::<ChaCha8Rng>::with_seed([0; 32]))
+            .add_systems(Startup, random_seed); 
     }
 
     app.run();
@@ -351,4 +371,29 @@ pub fn handle_inspector_input(
         info!("Exiting InspectMode...");
         next_state.set(SimState::MainSim);
     }
+}
+
+pub fn setup_vidi_charts(mut commands: Commands) {
+    let result = dash()
+        .add_2d(|p| {
+            p.scatter(vec![], None)
+                .line(vec![], None)
+                .x_label("Game Ticks")
+                .y_label("Age")
+        })
+        .run_local();
+        
+    // match result {
+    //     Ok(local_dashboard) => {
+    //         commands.insert_resource(VidiChart {
+    //             dash: local_dashboard,
+    //             total_age: 0.0,
+    //             death_count: 0,
+    //         });
+    //         println!("✅ Successfully started vidi-charts locally.");
+    //     }
+    //     Err(e) => {
+    //         eprintln!("⚠️ Failed to start vidi-charts locally: {}", e);
+    //     }
+    // }
 }
